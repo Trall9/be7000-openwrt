@@ -1,0 +1,32 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Trall9 <tralllll9@gmail.com>
+Date: Wed, 02 Dec 2026 17:05:17 +0100
+Subject: [PATCH] be7000: ttyd: keep the libwebsockets 5 service loop running
+
+With libwebsockets 5 lws_service() on libuv runs one loop turn, so
+ttyd exited right after start. Turn it until a signal sets force_exit.
+
+Claude-Session: https://claude.ai/code/session_01F55aWyzkPxktVjumTKzpeT
+---
+ .../utils/ttyd/patches/200-lws5-run-service-loop.patch      | 13 +++++++++++++
+ 1 file changed, 13 insertions(+)
+
+diff --git a/feed-patches/packages/utils/ttyd/patches/200-lws5-run-service-loop.patch b/feed-patches/packages/utils/ttyd/patches/200-lws5-run-service-loop.patch
+new file mode 100644
+index 00000000000..3d28c77e9e9
+--- /dev/null
++++ b/feed-patches/packages/utils/ttyd/patches/200-lws5-run-service-loop.patch
+@@ -0,0 +1,13 @@
++--- a/src/server.c
+++++ b/src/server.c
++@@ -608,7 +608,9 @@ int main(int argc, char **argv) {
++     uv_signal_start(&signals[i], signal_cb, sig_nums[i]);
++   }
++ 
++-  lws_service(context, 0);
+++  // libwebsockets 5: lws_service() on libuv is one loop turn (UV_RUN_ONCE),
+++  // not the whole loop, so keep turning it until a signal sets force_exit.
+++  while (!force_exit) lws_service(context, 0);
++ 
++   for (int i = 0; i < sig_count; i++) {
++     uv_signal_stop(&signals[i]);
