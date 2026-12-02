@@ -202,11 +202,16 @@ config_on() {
 		uci set wireless.$low.channel=36
 		for i in $(ifaces_of $r); do
 			n=${i}_low
-			uci set wireless.$n=wifi-iface
-			uci -q show wireless.$i | sed -n "s/^wireless\.$i\.\([^=]*\)=\(.*\)$/\1 \2/p" | while read o v; do
-				[ "$o" = device ] && continue
-				eval "uci set wireless.$n.$o=$v"
-			done
+			# ucode keeps lists (maclist) as lists and passwords as they are
+			ucode -e "
+				import { cursor } from 'uci';
+				let c = cursor(), s = c.get_all('wireless', '$i');
+				c.set('wireless', '$n', 'wifi-iface');
+				for (let o, v in s)
+					if (substr(o, 0, 1) != '.' && o != 'device')
+						c.set('wireless', '$n', o, v);
+				c.save('wireless');
+			" || return 1
 			uci set wireless.$n.device=$low
 		done
 	fi

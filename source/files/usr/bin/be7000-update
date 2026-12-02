@@ -23,7 +23,8 @@ older() { awk -v a="${1#beta}" -v b="${2#beta}" 'BEGIN { n = split(a, x, "."); m
 status() {
 	NEW=$(field version)
 	MIN=$(field min)
-	AV=false; [ -n "$NEW" ] && [ "$NEW" != "$CUR" ] && AV=true
+	# только новее текущей: собственная/более свежая сборка не должна «обновляться» назад
+	AV=false; [ -n "$NEW" ] && older "$CUR" "$NEW" && AV=true
 	BL=false; [ $AV = true ] && [ -n "$MIN" ] && older "$CUR" "$MIN" && BL=true
 	printf '{"current":"%s","variant":"%s","latest":"%s","available":%s,"blocked":%s,"min":"%s","notes":"%s","state":"%s","msg":"%s"}\n' \
 		"$CUR" "$VAR" "$NEW" "$AV" "$BL" "$MIN" "$(field notes)" "$(state)" "$(cat $D/msg 2>/dev/null | tr -d '"\\\n')"

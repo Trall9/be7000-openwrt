@@ -1,0 +1,46 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Trall9 <tralllll9@gmail.com>
+Date: Wed, 02 Dec 2026 17:05:17 +0100
+Subject: [PATCH] be7000: config backup private, keep NFC settings on upgrade
+
+Nightly sysupgrade -b archives hold shadow and Wi-Fi/WireGuard keys:
+create them with umask 077 so a guest Samba share cannot read them.
+17_be7000_nfc ran again after every sysupgrade and reset the NFC
+settings; set the defaults only when none exist.
+
+Claude-Session: https://claude.ai/code/session_01F55aWyzkPxktVjumTKzpeT
+---
+ .../qualcommbe/ipq95xx/base-files/etc/uci-defaults/17_be7000_nfc      | 3 ++-
+ .../linux/qualcommbe/ipq95xx/base-files/usr/bin/be7000-config-backup  | 4 +++-
+ 2 files changed, 5 insertions(+), 2 deletions(-)
+
+diff --git a/target/linux/qualcommbe/ipq95xx/base-files/etc/uci-defaults/17_be7000_nfc b/target/linux/qualcommbe/ipq95xx/base-files/etc/uci-defaults/17_be7000_nfc
+index c078dde5c40..ee89f99787c 100755
+--- a/target/linux/qualcommbe/ipq95xx/base-files/etc/uci-defaults/17_be7000_nfc
++++ b/target/linux/qualcommbe/ipq95xx/base-files/etc/uci-defaults/17_be7000_nfc
+@@ -4,7 +4,8 @@
+ 
+ [ "$(board_name)" = "xiaomi,be7000" ] || exit 0
+ 
+-uci -q batch <<-EOF
++# uci-defaults повторяются после каждого sysupgrade: настройки пользователя не трогать
++uci -q get nfc.nfc.nfc_enable >/dev/null || uci -q batch <<-EOF
+ 	set nfc.nfc='nfc'
+ 	set nfc.nfc.nfc_enable='1'
+ 	set nfc.nfc.mode='url'
+diff --git a/target/linux/qualcommbe/ipq95xx/base-files/usr/bin/be7000-config-backup b/target/linux/qualcommbe/ipq95xx/base-files/usr/bin/be7000-config-backup
+index 515e87181f5..e21bb6ed464 100755
+--- a/target/linux/qualcommbe/ipq95xx/base-files/usr/bin/be7000-config-backup
++++ b/target/linux/qualcommbe/ipq95xx/base-files/usr/bin/be7000-config-backup
+@@ -2,8 +2,10 @@
+ # Ночной бэкап конфига: sysupgrade -b (весь /etc/config + overlay-правки) на диск.
+ # Храним последние 7. Нет диска — тихо выходим.
+ B=/mnt/sda1/backups
++# внутри shadow и ключи Wi-Fi/WG: не давать читать гостям Samba (на FAT права не держатся)
++umask 077
+ mount | grep -qs " /mnt/sda1 " || exit 0
+-mkdir -p "$B" || exit 0
++mkdir -p "$B" && chmod 700 "$B" || exit 0
+ F=$B/config-$(date +%Y%m%d).tar.gz
+ sysupgrade -b $F.tmp 2>/dev/null && mv -f $F.tmp $F || { rm -f $F.tmp; exit 1; }
+ ls -1t $B/config-*.tar.gz 2>/dev/null | tail -n +8 | xargs -r rm -f

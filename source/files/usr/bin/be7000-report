@@ -44,7 +44,10 @@ LOG=$(ls /mnt/*/logs/router-prev.log 2>/dev/null | head -1)
 # секреты: значения ключей/паролей; MAC: оставляем последние 2 байта (различать устройства);
 # IPv4 кроме частных/служебных и глобальные IPv6 — маска
 find $D -type f | while read -r f; do
+	# uci: значение секрета целиком (пароль с пробелами); ссылки прокси: всё до @ (uuid/пароль)
 	sed -i -E \
+		-e "s/^([[:space:]]*(option|list)[[:space:]]+[a-z0-9_]*(key|password|passwd|psk|secret|token|passphrase)[a-z0-9_]*[[:space:]]+).*/\1'***'/I" \
+		-e 's#([a-z0-9+]+://)[^@/[:space:]]+@#\1***@#Ig' \
 		-e "s/((key|password|passwd|psk|sae_password|private_key|preshared_key|secret|token|auth_secret|wpa_passphrase|username)['\" ]*[ =:]+['\"]?)[^'\" ,}]+/\1***/Ig" \
 		-e 's/([0-9A-Fa-f]{2}:){4}([0-9A-Fa-f]{2}:[0-9A-Fa-f]{2})/xx:xx:xx:xx:\2/g' \
 		-e 's/(^|[^0-9a-fA-F:])([23][0-9a-fA-F]{3}):[0-9a-fA-F]{1,4}:[0-9a-fA-F]{1,4}/\1\2:xxxx:xxxx/g' "$f" 2>/dev/null

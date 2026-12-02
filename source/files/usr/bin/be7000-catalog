@@ -260,7 +260,9 @@ function remove(id) {
 			for (let f in split(sh('apk info -L ' + q(p) + ' 2>/dev/null'), '\n'))
 				if (match(f, /^etc\/init\.d\/[^\/]+$/))
 					system('/' + f + ' stop >/dev/null 2>&1');
-		let tr = filter(map(del, p => replace(p, /^luci-(app|proto)-(.+)$/, 'luci-i18n-$2-ru')), p => index(p, 'luci-i18n-') == 0);
+		// только установленные переводы: apk del с неустановленным пакетом не удаляет ничего
+		let inst = apk_db('/lib/apk/db/installed');
+		let tr = filter(map(del, p => replace(p, /^luci-(app|proto)-(.+)$/, 'luci-i18n-$2-ru')), p => index(p, 'luci-i18n-') == 0 && inst[p]);
 		rc = run_logged('apk del ' + join(' ', map([ ...del, ...tr ], q)));
 	}
 	else if (it.kind == 'entware') {

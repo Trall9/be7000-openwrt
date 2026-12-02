@@ -639,6 +639,8 @@ format_disk() { # format-disk <dev> <подтверждение>
 	local d="$1"
 	[ "$2" = "FORMAT-$1" ] || die "нет подтверждения"
 	[ "$d" = "$(usb_disk)" ] || die "/dev/$d — не USB-диск"
+	# extroot: на диске живой /overlay, его не размонтировать — формат убил бы систему
+	awk '$2 == "/overlay" {print $1}' /proc/mounts | grep -q "^/dev/$d" && die "на /dev/$d работает extroot (/overlay) — сначала верните /overlay во флеш"
 	command -v sfdisk >/dev/null && command -v wipefs >/dev/null || die "нет sfdisk/wipefs в прошивке"
 	local b
 	b=$(busy_app) && die "идёт установка: $b — подождите"
