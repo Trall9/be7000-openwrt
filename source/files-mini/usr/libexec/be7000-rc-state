@@ -5,36 +5,52 @@
 # (sysupgrade -r / LuCI «Восстановить») все службы оказываются в заводском состоянии.
 #
 #   save  — (вызывает sysupgrade перед созданием бэкапа) пишет STATE:
-#           «<служба> 1|0» для каждого /etc/init.d/*, и помечает его применённым;
+#           «<служба> 1|0 [1|0 по умолчанию]» для каждого /etc/init.d/*, и помечает
+#           его применённым;
 #   apply — (init be7000-rc-restore, при загрузке) если STATE пришёл из
 #           восстановленного бэкапа (ещё не применён) — включает/выключает службы
 #           как было. Службы, которых в старой прошивке не было, не трогаются.
+#           Служба, которую пользователь не менял (состояние = умолчанию старой
+#           прошивки), остаётся как в новой: иначе обновление выключило бы службу,
+#           которую новая прошивка включает.
+#
+# DEFAULT — состояния служб при первой загрузке этой прошивки (после uci-defaults);
+# в бэкап не входит, поэтому после обновления или сброса снимается заново.
 
 STATE=/etc/be7000-rc.state
 APPLIED=/etc/be7000-rc.state.applied
+DEFAULT=/etc/be7000-rc.default
 SELF="be7000-rc-restore"
 
 sum() { md5sum "$STATE" 2>/dev/null | cut -d' ' -f1; }
+
+states() {
+	for f in /etc/init.d/*; do
+		[ -x "$f" ] || continue
+		n=${f##*/}
+		[ "$n" = "$SELF" ] && continue
+		"$f" enabled 2>/dev/null && echo "$n 1" || echo "$n 0"
+	done
+}
 
 case "$1" in
 save)
 	{
 		echo "# $(date '+%F %T') $(grep -s DISTRIB_DESCRIPTION /etc/openwrt_release | cut -d"'" -f2)"
-		for f in /etc/init.d/*; do
-			[ -x "$f" ] || continue
-			n=${f##*/}
-			[ "$n" = "$SELF" ] && continue
-			"$f" enabled 2>/dev/null && echo "$n 1" || echo "$n 0"
+		states | while read -r n have; do
+			echo "$n $have $(awk -v n="$n" '$1 == n { print $2 }' "$DEFAULT" 2>/dev/null)"
 		done
 	} > "$STATE.tmp" && mv -f "$STATE.tmp" "$STATE"
 	sum > "$APPLIED"
 	;;
 apply)
+	[ -f "$DEFAULT" ] || states > "$DEFAULT"
 	[ -f "$STATE" ] || exit 0
 	[ "$(sum)" = "$(cat "$APPLIED" 2>/dev/null)" ] && exit 0
-	grep -v '^#' "$STATE" | while read -r n want; do
+	grep -v '^#' "$STATE" | while read -r n want def; do
 		f=/etc/init.d/$n
 		[ -x "$f" ] || continue
+		[ "$want" = "$def" ] && continue
 		if "$f" enabled 2>/dev/null; then have=1; else have=0; fi
 		[ "$have" = "$want" ] && continue
 		if [ "$want" = 1 ]; then

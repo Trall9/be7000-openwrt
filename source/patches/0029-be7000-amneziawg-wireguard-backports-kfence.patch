@@ -1,0 +1,138 @@
+From 5228b104490671657fd721616eac799c9e4c261c Mon Sep 17 00:00:00 2001
+From: Trall9 <tralllll9@gmail.com>
+Date: Wed, 2 Dec 2026 18:05:48 +0100
+Subject: [PATCH] be7000: amneziawg: backport WireGuard d0305f8/f75e3eb; KFENCE
+ back on
+
+Panics 10.11, 15.11, 27.11 and 01.12 share one signature: corrupt SLUB
+freelist in kmalloc-2k (victim qbittorrent netlink sk_alloc). 26.11 logged
+refcount underflow in wg_noise_keypair_put (amneziawg); noise_keypair is
+~1.2 KB (kmalloc-2k) and the freelist pointer at 0x400 falls inside its
+replay bitmap. Backport the two upstream WireGuard fixes missing in
+amneziawg 3.1.2 and keep KFENCE on to catch the culprit if this was not it.
+
+Claude-Session: https://claude.ai/code/session_01F55aWyzkPxktVjumTKzpeT
+---
+ .../amnezia-openwrt/kmod-amneziawg/Makefile   |  2 +-
+ ...sponse-after-intermediate-initiation.patch | 26 +++++++++++
+ ...-append-trailer-after-expanding-head.patch | 45 +++++++++++++++++++
+ target/linux/qualcommbe/config-6.18           |  8 ++++
+ 4 files changed, 80 insertions(+), 1 deletion(-)
+ create mode 100644 package/amnezia-openwrt/kmod-amneziawg/patches/001-wireguard-noise-reject-response-after-intermediate-initiation.patch
+ create mode 100644 package/amnezia-openwrt/kmod-amneziawg/patches/002-wireguard-send-append-trailer-after-expanding-head.patch
+
+diff --git a/package/amnezia-openwrt/kmod-amneziawg/Makefile b/package/amnezia-openwrt/kmod-amneziawg/Makefile
+index c7f8b641565..37ed055d2cd 100644
+--- a/package/amnezia-openwrt/kmod-amneziawg/Makefile
++++ b/package/amnezia-openwrt/kmod-amneziawg/Makefile
+@@ -3,7 +3,7 @@ include $(INCLUDE_DIR)/kernel.mk
+ 
+ PKG_NAME:=kmod-amneziawg
+ PKG_VERSION:=3.1.2
+-PKG_RELEASE:=1
++PKG_RELEASE:=2
+ WIREGUARD_VERSION:=1.0.0
+ 
+ PKG_SOURCE_PROTO:=git
+diff --git a/package/amnezia-openwrt/kmod-amneziawg/patches/001-wireguard-noise-reject-response-after-intermediate-initiation.patch b/package/amnezia-openwrt/kmod-amneziawg/patches/001-wireguard-noise-reject-response-after-intermediate-initiation.patch
+new file mode 100644
+index 00000000000..6cfba1e9cd2
+--- /dev/null
++++ b/package/amnezia-openwrt/kmod-amneziawg/patches/001-wireguard-noise-reject-response-after-intermediate-initiation.patch
+@@ -0,0 +1,26 @@
++From: Jason A. Donenfeld <Jason@zx2c4.com>
++Subject: [PATCH] wireguard: noise: reject response consumption after intermediate initiation
++
++Backport of upstream d0305f8d9002 to amneziawg 3.1.2: a handshake response
++consumed by two threads, with an initiation queued in between, could derive a
++second session from the same handshake state. Check the ephemeral private key
++under the exclusive lock as well as the state.
++
++Fixes: e7096c131e51 ("net: WireGuard secure network tunnel")
++--- a/src/noise.c
+++++ b/src/noise.c
++@@ -796,10 +796,11 @@
++ 
++ 	/* Success! Copy everything to peer */
++ 	down_write(&handshake->lock);
++-	/* It's important to check that the state is still the same, while we
++-	 * have an exclusive lock.
+++	/* Check that the state is the same and that this is still the
+++	 * initiation we started with, while we have an exclusive lock.
++ 	 */
++-	if (handshake->state != state) {
+++	if (handshake->state != state ||
+++	    crypto_memneq(handshake->ephemeral_private, ephemeral_private, NOISE_PUBLIC_KEY_LEN)) {
++ 		up_write(&handshake->lock);
++ 		goto fail;
++ 	}
+diff --git a/package/amnezia-openwrt/kmod-amneziawg/patches/002-wireguard-send-append-trailer-after-expanding-head.patch b/package/amnezia-openwrt/kmod-amneziawg/patches/002-wireguard-send-append-trailer-after-expanding-head.patch
+new file mode 100644
+index 00000000000..e0db4f36f69
+--- /dev/null
++++ b/package/amnezia-openwrt/kmod-amneziawg/patches/002-wireguard-send-append-trailer-after-expanding-head.patch
+@@ -0,0 +1,45 @@
++From: Jason A. Donenfeld <Jason@zx2c4.com>
++Subject: [PATCH] wireguard: send: append trailer after expanding head
++
++Backport of upstream f75e3eb08fe3 to amneziawg 3.1.2: if expanding the head
++reallocates the skb, the zeroed padding was not copied (skb->len did not cover
++it yet), so stale memory went out as padding. Expand the head and checksum
++first, then add and zero the trailer.
++
++Fixes: e7096c131e51 ("net: WireGuard secure network tunnel")
++--- a/src/send.c
+++++ b/src/send.c
++@@ -262,16 +262,6 @@
++ 	trailer_len = padding_len + noise_encrypted_len(0);
++ 	plaintext_len = skb->len + padding_len;
++ 
++-	/* Expand data section to have room for padding and auth tag. */
++-	num_frags = skb_cow_data(skb, trailer_len, &trailer);
++-	if (unlikely(num_frags < 0 || num_frags > ARRAY_SIZE(sg)))
++-		return false;
++-
++-	/* Set the padding to zeros, and make sure it and the auth tag are part
++-	 * of the skb.
++-	 */
++-	memset(skb_tail_pointer(trailer), 0, padding_len);
++-
++ 	/* Expand head section to have room for our header and the network
++ 	 * stack's headers.
++ 	 */
++@@ -283,6 +273,16 @@
++ 		     skb_checksum_help(skb)))
++ 		return false;
++ 
+++	/* Expand data section to have room for padding and auth tag. */
+++	num_frags = skb_cow_data(skb, trailer_len, &trailer);
+++	if (unlikely(num_frags < 0 || num_frags > ARRAY_SIZE(sg)))
+++		return false;
+++
+++	/* Set the padding to zeros, and make sure it and the auth tag are part
+++	 * of the skb.
+++	 */
+++	memset(skb_tail_pointer(trailer), 0, padding_len);
+++
++ 	/* Only after checksumming can we safely add on the padding at the end
++ 	 * and the header.
++ 	 */
+diff --git a/target/linux/qualcommbe/config-6.18 b/target/linux/qualcommbe/config-6.18
+index 22a56f7f21c..54d2b931b6a 100644
+--- a/target/linux/qualcommbe/config-6.18
++++ b/target/linux/qualcommbe/config-6.18
+@@ -668,3 +668,11 @@ CONFIG_CMA_SIZE_SEL_MBYTES=y
+ # CONFIG_CMA_SIZE_SEL_PERCENTAGE is not set
+ # CONFIG_CMA_SYSFS is not set
+ CONFIG_DMA_CMA=y
++# be7000: отлов порчи памяти ядра (паники 10.11–01.12, битый freelist kmalloc-2k);
++# KFENCE только сообщает (не паникует), ~2 МБ RAM
++CONFIG_KFENCE=y
++CONFIG_KFENCE_SAMPLE_INTERVAL=100
++CONFIG_KFENCE_NUM_OBJECTS=255
++# CONFIG_KFENCE_DEFERRABLE is not set
++# CONFIG_KFENCE_STATIC_KEYS is not set
++CONFIG_KFENCE_STRESS_TEST_FAULTS=0
+-- 
+2.43.0
+

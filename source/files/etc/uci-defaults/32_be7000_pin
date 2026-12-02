@@ -1,0 +1,9 @@
+#!/bin/sh
+# Пакеты, собранные с патчами прошивки или с её файлами поверх (калибровка Wi-Fi, LuCI,
+# init-скрипты): apk upgrade из фидов OpenWrt вернул бы стоковые. Закрепить в world
+# установленную версию; повторяется после каждого обновления — с версиями новой прошивки.
+for p in usteer ttyd wifi-scripts libiwinfo20230701 libiwinfo-data fstools block-mount ath11k-firmware-ipq9574 ath12k-firmware-qcn9274 luci-base luci-mod-network collectd minidlna ubox; do
+	v=$(awk -v p="$p" '/^P:/ { f = (substr($0, 3) == p) } f && /^V:/ { print substr($0, 3); exit }' /lib/apk/db/installed)
+	[ -n "$v" ] && sed -i -E "s/^$p([<>=~].*)?$/$p=$v/" /etc/apk/world
+done
+exit 0
