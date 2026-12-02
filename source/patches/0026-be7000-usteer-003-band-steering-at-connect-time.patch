@@ -1,0 +1,155 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Trall9 <tralllll9@gmail.com>
+Date: Wed, 02 Dec 2026 17:05:17 +0100
+Subject: [PATCH] be7000: usteer 003 band steering at connect time
+
+A dual-band station heard on 5 GHz of the same SSID at or above
+band_steering_connect_signal gets no probe response or association on
+2.4 GHz for up to 15 s, so it joins 5 GHz right away.
+
+Claude-Session: https://claude.ai/code/session_01F55aWyzkPxktVjumTKzpeT
+---
+ .../patches/003-band-steering-connect-time.patch   | 135 +++++++++++++++++++++
+ 1 file changed, 135 insertions(+)
+
+diff --git a/feed-patches/packages/net/usteer/patches/003-band-steering-connect-time.patch b/feed-patches/packages/net/usteer/patches/003-band-steering-connect-time.patch
+new file mode 100644
+index 00000000000..dceedfa74af
+--- /dev/null
++++ b/feed-patches/packages/net/usteer/patches/003-band-steering-connect-time.patch
+@@ -0,0 +1,135 @@
++From: Trall9
++Subject: [PATCH] band-steering: steer at connect time
++
++A dual-band station heard on 5 GHz of the same SSID with a signal of at
++least band_steering_connect_signal (dBm, 0 = off) gets no probe response
++and no association on 2.4 GHz for up to 15 s, so it joins 5 GHz right
++away instead of being moved there by BSS transition a minute later.
++After 15 s of retries it is let in on 2.4 GHz.
++
++diff -ru a/band_steering.c b/band_steering.c
++--- a/band_steering.c	2026-12-02 16:49:30.901983451 +0100
+++++ b/band_steering.c	2026-12-02 16:49:44.509580019 +0100
++@@ -94,6 +94,55 @@
++ 	return false;
++ }
++ 
+++/* Refuse 2.4 GHz connects for at most this long per attempt, then let the
+++ * station in: a client that keeps coming back can't use 5 GHz after all. */
+++#define BAND_STEERING_CONNECT_DENY	(15 * 1000)
+++
+++/* Connect-time band steering, as vendor firmware does it: a station that is
+++ * not connected yet and was just heard on 5 GHz of the same SSID with a good
+++ * signal gets no probe response and no association on 2.4 GHz, so it joins
+++ * 5 GHz right away instead of being moved there a minute later. */
+++bool usteer_band_steering_connect_deny(struct sta_info *si)
+++{
+++	struct sta *sta = si->sta;
+++	struct sta_info *s5;
+++	bool good = false;
+++
+++	if (!config.band_steering_connect_signal || !config.band_steering_interval)
+++		return false;
+++
+++	if (si->node->freq > 4000 || si->connected == STA_CONNECTED)
+++		return false;
+++
+++	if (!sta->seen_5ghz || sta->band_steering_disabled)
+++		return false;
+++
+++	list_for_each_entry(s5, &sta->nodes, list) {
+++		if (s5->node->freq < 4000 || s5->signal == NO_SIGNAL)
+++			continue;
+++		if (strcmp(s5->node->ssid, si->node->ssid))
+++			continue;
+++		if (current_time - s5->seen > 10 * 1000)
+++			continue;
+++		if (s5->signal < config.band_steering_connect_signal)
+++			continue;
+++		good = true;
+++		break;
+++	}
+++
+++	if (!good)
+++		return false;
+++
+++	if (!sta->band_steering_connect_deny ||
+++	    current_time - sta->band_steering_connect_deny > 4 * BAND_STEERING_CONNECT_DENY)
+++		sta->band_steering_connect_deny = current_time;
+++
+++	if (current_time - sta->band_steering_connect_deny > BAND_STEERING_CONNECT_DENY)
+++		return false;
+++
+++	return true;
+++}
+++
++ /* Reconnect to 2.4 GHz this long after a request counts as its result */
++ #define BAND_STEERING_RESULT_WINDOW	(2 * 60 * 1000)
++ 
++diff -ru a/openwrt/usteer/files/etc/init.d/usteer b/openwrt/usteer/files/etc/init.d/usteer
++--- a/openwrt/usteer/files/etc/init.d/usteer	2026-12-02 16:49:30.902935403 +0100
+++++ b/openwrt/usteer/files/etc/init.d/usteer	2026-12-02 16:49:44.509494692 +0100
++@@ -87,6 +87,7 @@
++ 		roam_scan_snr roam_scan_interval roam_trigger_snr roam_trigger_interval \
++ 		link_measurement_interval \
++ 		band_steering_interval band_steering_min_snr band_steering_signal_threshold \
+++		band_steering_connect_signal \
++ 		load_kick_threshold load_kick_delay load_kick_min_clients \
++ 		load_kick_reason_code
++ 	do
++diff -ru a/policy.c b/policy.c
++--- a/policy.c	2026-12-02 16:49:30.902001930 +0100
+++++ b/policy.c	2026-12-02 16:49:44.509536284 +0100
++@@ -176,6 +176,13 @@
++ 	int min_signal;
++ 	bool ret = true;
++ 
+++	if (type != EVENT_TYPE_AUTH && usteer_band_steering_connect_deny(si)) {
+++		ev.reason = UEV_REASON_BETTER_CANDIDATE;
+++		ev.node_cur = si->node;
+++		ret = false;
+++		goto out;
+++	}
+++
++ 	if (type == EVENT_TYPE_PROBE && !config.probe_steering)
++ 		goto out;
++ 
++diff -ru a/ubus.c b/ubus.c
++--- a/ubus.c	2026-12-02 16:49:30.902022927 +0100
+++++ b/ubus.c	2026-12-02 16:49:44.509430864 +0100
++@@ -188,6 +188,7 @@
++ 	_cfg(U32, band_steering_interval), \
++ 	_cfg(I32, band_steering_min_snr), \
++ 	_cfg(U32, band_steering_signal_threshold), \
+++	_cfg(I32, band_steering_connect_signal), \
++ 	_cfg(U32, link_measurement_interval), \
++ 	_cfg(ARRAY_CB, interfaces), \
++ 	_cfg(STRING_CB, node_up_script), \
++diff -ru a/usteer.h b/usteer.h
++--- a/usteer.h	2026-12-02 16:49:30.901951705 +0100
+++++ b/usteer.h	2026-12-02 16:49:44.509303899 +0100
++@@ -204,6 +204,7 @@
++ 	uint32_t band_steering_interval;
++ 	int32_t band_steering_min_snr;
++ 	uint32_t band_steering_signal_threshold;
+++	int32_t band_steering_connect_signal;
++ 
++ 	uint32_t link_measurement_interval;
++ 
++@@ -307,6 +308,8 @@
++ 	 * to associate on 5 GHz after one. */
++ 	uint64_t band_steering_request;
++ 	bool band_steering_disabled;
+++	/* first 2.4 GHz request refused in the current connect attempt */
+++	uint64_t band_steering_connect_deny;
++ 
++ 	uint8_t addr[6];
++ };
++@@ -354,6 +357,7 @@
++ 
++ void usteer_band_steering_perform_steer(struct usteer_local_node *ln);
++ void usteer_band_steering_sta_update(struct sta_info *si);
+++bool usteer_band_steering_connect_deny(struct sta_info *si);
++ bool usteer_band_steering_is_target(struct usteer_local_node *ln, struct usteer_node *node);
++ 
++ void usteer_ubus_init(struct ubus_context *ctx);

@@ -4,7 +4,7 @@
 # никто не слал: подключившись у входа на 2.4, оставался там навсегда.
 # Стоковая Xiaomi делает это закрытым демоном Qualcomm; Beam WRT — свой демон roamd (с 1.4.8); Quarx2k — нет.
 # Замер 22.10: HONOR на 2.4 (-30 dBm, ~300 Мбит) → по запросу за ~10 с на 5 ГГц (2.9 Гбит).
-# Одна точка: local_mode. Порог -55 dBm на 2.4 — запас против пинг-понга на краю зоны.
+# Порог -55 dBm на 2.4 — запас против пинг-понга на краю зоны.
 # Повторно (после sysupgrade с сохранением) не перетираем ручные правки — маркер be7000.
 # link_measurement_interval=0: запросы Link Measurement давали в hostapd
 # «Unexpected Link measurement report» ~3.5 тыс. строк/сутки, для band steering
@@ -14,10 +14,30 @@
 # beta5.2: снова включён — патч usteer 002 переводит только клиентов, замеченных
 # на 5 ГГц; 2.4-only (ТВ, IoT) не трогаются. Проверено 01.11 (телефон 2.4 → 5).
 # Выключить: /etc/init.d/usteer disable && /etc/init.d/usteer stop.
+# 02.12 local_mode=0: в local_mode usteer не обменивается данными с другими
+# роутерами — при нескольких точках нет соседей в 802.11k neighbor report и нет
+# перевода клиента к лучшей точке. С одной точкой разницы нет (только UDP-анонсы
+# в LAN). Миграция один раз (маркер be7000_rev=2), ручной выбор потом не трогаем.
+# 02.12 rev=3: патч 003 — на 2,4 ГГц не пускаем клиента, которого только что слышали
+# на 5 ГГц того же SSID с сигналом ≥ -70 dBm (до 15 с, потом пускаем); интервалы
+# перевода 60/30 с → 10 с (был перевод через 70–100 с после подключения на 2,4).
 [ -f /etc/config/usteer ] || exit 0
 if [ "$(uci -q get usteer.@usteer[0].be7000)" = "1" ]; then
 	if [ "$(uci -q get usteer.@usteer[0].link_measurement_interval)" = "30000" ]; then
 		uci set usteer.@usteer[0].link_measurement_interval='0'
+		uci commit usteer
+	fi
+	rev=$(uci -q get usteer.@usteer[0].be7000_rev)
+	if [ "$rev" != "2" ] && [ "$rev" != "3" ]; then
+		uci set usteer.@usteer[0].local_mode='0'
+		uci set usteer.@usteer[0].be7000_rev='2'
+		uci commit usteer
+	fi
+	if [ "$(uci -q get usteer.@usteer[0].be7000_rev)" != "3" ]; then
+		uci set usteer.@usteer[0].band_steering_connect_signal='-70'
+		uci set usteer.@usteer[0].band_steering_interval='10000'
+		uci set usteer.@usteer[0].roam_trigger_interval='10000'
+		uci set usteer.@usteer[0].be7000_rev='3'
 		uci commit usteer
 	fi
 	exit 0
@@ -25,9 +45,12 @@ fi
 
 uci -q batch <<'UCI'
 set usteer.@usteer[0].be7000='1'
-set usteer.@usteer[0].local_mode='1'
+set usteer.@usteer[0].be7000_rev='3'
+set usteer.@usteer[0].local_mode='0'
 set usteer.@usteer[0].debug_level='1'
-set usteer.@usteer[0].band_steering_interval='30000'
+set usteer.@usteer[0].band_steering_interval='10000'
+set usteer.@usteer[0].band_steering_connect_signal='-70'
+set usteer.@usteer[0].roam_trigger_interval='10000'
 set usteer.@usteer[0].band_steering_min_snr='-55'
 set usteer.@usteer[0].band_steering_signal_threshold='0'
 set usteer.@usteer[0].aggressiveness='3'
