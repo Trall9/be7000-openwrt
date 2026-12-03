@@ -91,14 +91,58 @@ return view.extend({
 
 	report: function() {
 		var st = document.getElementById('rep-st');
-		st.textContent = _('Сбор…');
-		return fs.exec('/usr/bin/be7000-report').then(function(r) {
-			if (r.code != 0) throw new Error(r.stderr || 'code ' + r.code);
+		var self = this;
+		st.textContent = _('Сбор… около минуты.');
+		// сбор в фоне: синхронный вызов не укладывается в таймаут rpc 20 с
+		return fs.exec('/usr/bin/be7000-report', ['collect-start']).then(function() {
+			return self.waitUpload(0, '/tmp/be7000-report.collect.json');
+		}).then(function() {
 			return fs.read_direct('/tmp/be7000-report.tar.gz', 'blob');
 		}).then(function(b) {
 			var a = E('a', { 'href': URL.createObjectURL(b), 'download': 'be7000-report-%s.tar.gz'.format(new Date().toISOString().slice(0, 10)) });
 			document.body.appendChild(a); a.click(); a.remove();
 			st.textContent = _('Готово — файл скачан. Приложите его к сообщению автору.');
+		}).catch(function(e) { st.textContent = _('Ошибка: ') + (e.message || e); });
+	},
+
+	waitUpload: function(n, file) {
+		var self = this;
+		if ((n = n || 0) > 120) return Promise.reject(new Error(_('слишком долго — попробуйте ещё раз')));
+		return new Promise(function(r) { window.setTimeout(r, 3000); }).then(function() {
+			return fs.read(file || '/tmp/be7000-report.upload.json').catch(function() { return { data: '' }; });
+		}).then(function(r) {
+			var s = null;
+			try { s = JSON.parse((r.data || '').trim()); } catch (e) {}
+			if (!s || s.state == 'running') return self.waitUpload(n + 1, file);
+			if (s.error) throw new Error(s.error);
+			return s;
+		});
+	},
+
+	upload: function() {
+		var st = document.getElementById('rep-st');
+		var box = document.getElementById('rep-link');
+		var self = this;
+		st.textContent = _('Сбор и отправка… это может занять пару минут.');
+		box.replaceChildren();
+		var note = (document.getElementById('rep-note') || {}).value || '';
+		return fs.exec('/usr/bin/be7000-report', ['upload-start', note.trim()]).then(function() {
+			return self.waitUpload(0);
+		}).then(function(s) {
+			var inp = E('input', { 'type': 'text', 'value': s.url, 'readonly': 'readonly', 'class': 'cbi-input-text', 'style': 'width:100%' });
+			function copied() { st.textContent = _('Ссылка скопирована — отправьте её автору.'); }
+			box.replaceChildren(
+				E('p', {}, s.sent ? _('Отчёт отправлен автору. Если пишете в тему прошивки — приложите и эту ссылку:') : _('Отчёт загружен. Отправьте эту ссылку автору — по ней он скачает архив с диагностикой:')),
+				inp,
+				E('p', {}, [ E('button', { 'class': 'btn cbi-button cbi-button-apply', 'click': function() {
+					inp.select();
+					if (navigator.clipboard && navigator.clipboard.writeText)
+						navigator.clipboard.writeText(s.url).then(copied).catch(function() { document.execCommand('copy'); copied(); });
+					else { document.execCommand('copy'); copied(); }
+				} }, _('Копировать ссылку')) ]),
+				E('p', { 'class': 'cbi-section-descr' }, _('Ссылка живёт около 72 часов. Внутри — журналы, состояние Wi-Fi, сети, разгрузки, дисков и список автоматических проверок. Пароли и ключи вырезаны, MAC-адреса и внешние IP скрыты.'))
+			);
+			st.textContent = '';
 		}).catch(function(e) { st.textContent = _('Ошибка: ') + (e.message || e); });
 	},
 
@@ -109,9 +153,12 @@ return view.extend({
 			E('div', { 'class': 'cbi-section', 'id': 'upd-box' }),
 			E('h3', {}, _('Отчёт для автора')),
 			E('div', { 'class': 'cbi-section' }, [
-				E('p', {}, _('Если что-то работает не так — соберите отчёт и приложите файл к сообщению в теме прошивки. В нём журналы, состояние Wi-Fi, USB и сведения о сбоях. Пароли и ключи вырезаются, MAC-адреса и внешние IP скрываются.')),
+				E('p', {}, _('Если что-то работает не так — нажмите «Отправить автору»: отчёт соберётся сам и появится ссылка, которую нужно переслать в тему прошивки. Внутри всё состояние роутера: журналы и сбои, Wi-Fi (каналы, ширины, скорости клиентов, AQL), сеть и разгрузка, диски и USB, конфиги и автоматический список проверок с пометкой, что именно сломано. Пароли и ключи вырезаются, MAC-адреса и внешние IP скрываются.')),
+				E('textarea', { 'id': 'rep-note', 'class': 'cbi-input-textarea', 'rows': 3, 'maxlength': 2000, 'style': 'width:100%', 'placeholder': _('Что не работает и с какого момента (необязательно)') }),
 				E('button', { 'class': 'btn cbi-button', 'click': ui.createHandlerFn(this, 'report') }, _('Скачать отчёт')), ' ',
-				E('span', { 'id': 'rep-st' })
+				E('button', { 'class': 'btn cbi-button cbi-button-apply', 'click': ui.createHandlerFn(this, 'upload') }, _('Отправить автору')),
+				E('p', {}, E('span', { 'id': 'rep-st' })),
+				E('div', { 'id': 'rep-link' })
 			])
 		]);
 		window.setTimeout(L.bind(this.show, this, s), 0);

@@ -5,6 +5,12 @@
 			"file": {
 				"/usr/bin/be7000-update": [
 					"exec"
+				],
+				"/tmp/be7000-report.upload.json": [
+					"read"
+				],
+				"/tmp/be7000-report.collect.json": [
+					"read"
 				]
 			}
 		},

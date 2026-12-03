@@ -20,5 +20,22 @@ config wifi_schedule 'wifi_schedule'
 config button 'button'
 	option wps 'wps'
 EOT
+# секция для адреса доставки отчёта (пустая по умолчанию)
+uci -q get be7000.diag >/dev/null 2>&1 || {
+	uci set be7000.diag=be7000
+	uci set be7000.diag.webhook=''
+	uci commit be7000
+}
+# адрес доставки отчётов автору (Cloudflare Worker → Telegram), если свой не задан
+[ -n "$(uci -q get be7000.diag.webhook)" ] || {
+	uci set be7000.diag.webhook='https://be7000-report.trayl.workers.dev/'
+	uci commit be7000
+}
+# журнал в RAM не меньше 512 КБ: в отчёт должны попасть часы, а не минуты
+# (штатно 128 КБ; больший размер, заданный пользователем, не трогаем)
+[ "$(uci -q get system.@system[0].log_size || echo 0)" -ge 512 ] 2>/dev/null || {
+	uci -q set system.@system[0].log_size='512'
+	uci -q commit system
+}
 /etc/init.d/be7000-features enable
 exit 0

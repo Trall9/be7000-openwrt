@@ -1,0 +1,1274 @@
+From aaba46133fc9a8bcd55d569acc06b5db78fcd0bf Mon Sep 17 00:00:00 2001
+From: Trall9 <tralllll9@gmail.com>
+Date: Thu, 3 Dec 2026 13:41:52 +0100
+Subject: [PATCH 30/31] Revert "be7000: ppe: Wi-Fi upload/PPPoE offload fix
+ (0912-0915)"
+
+This reverts commit 9b8490024d876dc5990f0a73505bacdc4a9d0113.
+---
+ package/kernel/linux/modules/netdevices.mk    |   2 +-
+ .../0912-net-qcom-ppe-program-flow-pmtu.patch | 232 ----------
+ ...13-net-qcom-ppe-count-vp-uplink-path.patch | 410 -----------------
+ ...t-qcom-ppe-inject-from-nft-flowtable.patch | 418 ------------------
+ ...-qcom-ppe-report-vp-hardware-ingress.patch | 155 -------
+ 5 files changed, 1 insertion(+), 1216 deletions(-)
+ delete mode 100644 target/linux/qualcommbe/patches-6.18/0912-net-qcom-ppe-program-flow-pmtu.patch
+ delete mode 100644 target/linux/qualcommbe/patches-6.18/0913-net-qcom-ppe-count-vp-uplink-path.patch
+ delete mode 100644 target/linux/qualcommbe/patches-6.18/0914-net-qcom-ppe-inject-from-nft-flowtable.patch
+ delete mode 100644 target/linux/qualcommbe/patches-6.18/0915-net-qcom-ppe-report-vp-hardware-ingress.patch
+
+diff --git a/package/kernel/linux/modules/netdevices.mk b/package/kernel/linux/modules/netdevices.mk
+index e07da268b59..0e6d77f9e27 100644
+--- a/package/kernel/linux/modules/netdevices.mk
++++ b/package/kernel/linux/modules/netdevices.mk
+@@ -2167,7 +2167,7 @@ $(eval $(call KernelPackage,net-selftests))
+ 
+ define KernelPackage/qcom-ppe
+   SUBMENU:=$(NETWORK_DEVICES_MENU)
+-  DEPENDS:=@TARGET_qualcommbe +kmod-libphy +kmod-pcs-qcom-ipq9574 +kmod-nf-flow
++  DEPENDS:=@TARGET_qualcommbe +kmod-libphy +kmod-pcs-qcom-ipq9574
+   TITLE:=Qualcomm PPE ethernet controller
+   KCONFIG:= CONFIG_QCOM_PPE
+   FILES:=$(LINUX_DIR)/drivers/net/ethernet/qualcomm/ppe/qcom-ppe.ko
+diff --git a/target/linux/qualcommbe/patches-6.18/0912-net-qcom-ppe-program-flow-pmtu.patch b/target/linux/qualcommbe/patches-6.18/0912-net-qcom-ppe-program-flow-pmtu.patch
+deleted file mode 100644
+index e7d8476deba..00000000000
+--- a/target/linux/qualcommbe/patches-6.18/0912-net-qcom-ppe-program-flow-pmtu.patch
++++ /dev/null
+@@ -1,232 +0,0 @@
+-Subject: [PATCH] net: qcom-ppe: program APPE per-flow IP MTU
+-
+-APPE checks the MTU in the hardware flow entry. Leaving it zero sends
+-traffic to the CPU with exception 93 or 94 even when the flow is valid.
+-
+-Set the IPv4 and IPv6 flow MTU from the egress netdev, or from the
+-live PPP interface when transmitting through PPPoE. The channel-connect
+-MTU snapshot can predate negotiation. Compare with
+-the IP packet length and let oversized packets follow the existing
+-CPU exception path. Keep tunnel flow handling separate.
+-
+-Name both PMTU exception counters so the fallback can be identified
+-during a hardware test. Also expose the virtual-port ingress hook and
+-its fail-open state in flow_rows for Wi-Fi uplink diagnosis.
+-
+----
+-diff --git a/drivers/net/ethernet/qualcomm/ppe/ppe_flow.c b/drivers/net/ethernet/qualcomm/ppe/ppe_flow.c
+-index e3ef187..a06b477 100644
+---- a/drivers/net/ethernet/qualcomm/ppe/ppe_flow.c
+-+++ b/drivers/net/ethernet/qualcomm/ppe/ppe_flow.c
+-@@ -157,6 +157,13 @@ static void ppe_flow_entry_pack(const struct ppe_flow_entry *flow, u32 *val)
+- 
+- 		ppe_flow_ip6_words(&flow->dip.ip6, dip);
+- 		val[0] |= PPE_FLOW_W0_ENTRY_TYPE;
+-+		if (flow->pmtu) {
+-+			val[2] |= PPE_FLOW_V6_W2_PMTU_CHECK_L3 |
+-+				  FIELD_PREP(PPE_FLOW_V6_W2_PMTU_LO,
+-+					     flow->pmtu & GENMASK(10, 0));
+-+			val[3] |= FIELD_PREP(PPE_FLOW_V6_W3_PMTU_HI,
+-+					     flow->pmtu >> 11);
+-+		}
+- 		val[4] |= FIELD_PREP(PPE_FLOW_V6_W4_IP_ADDR_0,
+- 				     dip[0] & GENMASK(19, 0));
+- 		val[5] = dip[0] >> 20 | dip[1] << 12;
+-@@ -169,6 +176,13 @@ static void ppe_flow_entry_pack(const struct ppe_flow_entry *flow, u32 *val)
+- 		val[2] = FIELD_PREP(PPE_FLOW_W2_IP_ADDR_LO,
+- 				    ip & GENMASK(19, 0));
+- 		val[3] |= FIELD_PREP(PPE_FLOW_W3_IP_ADDR_HI, ip >> 20);
+-+		if (flow->pmtu) {
+-+			val[4] |= PPE_FLOW_V4_W4_PMTU_CHECK_L3 |
+-+				  FIELD_PREP(PPE_FLOW_V4_W4_PMTU_LO,
+-+					     flow->pmtu & GENMASK(10, 0));
+-+			val[5] |= FIELD_PREP(PPE_FLOW_V4_W5_PMTU_HI,
+-+					     flow->pmtu >> 11);
+-+		}
+- 	}
+- }
+- 
+-diff --git a/drivers/net/ethernet/qualcomm/ppe/ppe_flow.h b/drivers/net/ethernet/qualcomm/ppe/ppe_flow.h
+-index ef1b6fc..f2eb22d 100644
+---- a/drivers/net/ethernet/qualcomm/ppe/ppe_flow.h
+-+++ b/drivers/net/ethernet/qualcomm/ppe/ppe_flow.h
+-@@ -50,6 +50,7 @@ struct ppe_flow_nexthop {
+-  * @host_index: Source host-table index returned by hardware.
+-  * @nat_port: Translated source port of SNAT flows, translated
+-  * destination port of DNAT flows.
+-+ * @pmtu: Egress IP MTU for native flows, zero for tunnel flows.
+-  */
+- struct ppe_flow_entry {
+- 	union {
+-@@ -64,6 +65,7 @@ struct ppe_flow_entry {
+- 	u16 nexthop;
+- 	u16 host_index;
+- 	__be16 nat_port;
+-+	u16 pmtu;
+- };
+- 
+- int ppe_flow_hw_init(struct ppe_device *ppe_dev);
+-diff --git a/drivers/net/ethernet/qualcomm/ppe/ppe_flowtable.c b/drivers/net/ethernet/qualcomm/ppe/ppe_flowtable.c
+-index 657602b..838efb0 100644
+---- a/drivers/net/ethernet/qualcomm/ppe/ppe_flowtable.c
+-+++ b/drivers/net/ethernet/qualcomm/ppe/ppe_flowtable.c
+-@@ -1766,6 +1766,7 @@ static int ppe_ft_flow_replace(struct ppe_flowtable *ft,
+- 	int i, nexthop, ret, redirects = 0, vlan_pushes = 0;
+- 	int pppoe_pushes = 0, csums = 0;
+- 	int iport = -1, imtu = 0;
+-+	unsigned int pmtu;
+- 
+- 	/* nf_flow_offload_refresh() re-sends FLOW_CLS_REPLACE for as long
+- 	 * as the flow's packets traverse the software path, and the core
+-@@ -2334,6 +2335,23 @@ static int ppe_ft_flow_replace(struct ppe_flowtable *ft,
+- 		nh.l3_if = ppe_ft_pppoe_l3_if(ft, flow->pppoe);
+- 	}
+- 
+-+	if (!tunnel_flow) {
+-+		struct net_device *mtu_dev = odev;
+-+
+-+		/* The PPP MTU can change after the channel-connect notifier.
+-+		 * The session lookup and ft->lock keep ppp_dev connected
+-+		 * while we read its current inner IP MTU.
+-+		 */
+-+		if (flow->pppoe >= 0)
+-+			mtu_dev = ft->pppoe[flow->pppoe].ppp_dev;
+-+		pmtu = READ_ONCE(mtu_dev->mtu);
+-+		if (!pmtu || pmtu > PPE_FLOW_PMTU_MAX) {
+-+			ret = -EOPNOTSUPP;
+-+			goto err_pppoe;
+-+		}
+-+		flow->entry.pmtu = pmtu;
+-+	}
+-+
+- 	/* The source MAC of this direction is the router MAC the
+- 	 * reverse direction ingresses on; the egress L3 interface
+- 	 * provides the rewrite.
+-@@ -2647,6 +2665,10 @@ static const char *ppe_ft_reason_name(bool cpu, int code)
+- {
+- 	if (cpu) {
+- 		switch (code) {
+-+		case 93:
+-+			return "L3 flow MTU check fail";
+-+		case 94:
+-+			return "L3 flow MTU check DF fail";
+- 		case 148:
+- 			return "L3 route host mismatch action";
+- 		case 162:
+-@@ -2846,6 +2868,7 @@ static int ppe_ft_flow_rows_show(struct seq_file *seq, void *data)
+- 	regmap_read(ft->ppe_dev->regmap, PPE_FLOW_CTRL0_ADDR, &ctrl0);
+- 	regmap_read(ft->ppe_dev->regmap, PPE_FLOW_CTRL1_ADDR, &ctrl1);
+- 	ppe_ft_flow_ctrl1_show(seq, ft);
+-+	ppe_vp_uplink_show(ft->ppe_dev, seq);
+- 	regmap_read(ft->ppe_dev->regmap, PPE_L3_ROUTE_CTRL_EXT_ADDR,
+- 		    &route_ext);
+- 	seq_printf(seq,
+-@@ -2893,11 +2916,13 @@ static int ppe_ft_flow_rows_show(struct seq_file *seq, void *data)
+- 			eg_err = regmap_bulk_read(ft->ppe_dev->regmap, reg, eg_l3,
+- 						  ARRAY_SIZE(eg_l3));
+- 			seq_printf(seq,
+--				   "pppoe index:%d sid:%u port:%u connected:%u poisoned:%u ref:%u peer:%pM local:%pM l3_if:%d\n",
+-+				   "pppoe index:%d sid:%u port:%u connected:%u poisoned:%u ref:%u peer:%pM local:%pM l3_if:%d session_mtu:%u dev_mtu:%u\n",
+- 				   i, session->sid, session->port,
+- 				   session->connected, session->poisoned,
+- 				   session->ref.refcnt, session->peer,
+--				   session->local, l3_if);
+-+				   session->local, l3_if, session->mtu,
+-+				   session->ppp_dev ?
+-+				   READ_ONCE(session->ppp_dev->mtu) : 0);
+- 			ppe_ft_debug_words(seq, "pppoe_base_raw", base,
+- 					   ARRAY_SIZE(base));
+- 			seq_printf(seq,
+-@@ -3039,11 +3064,11 @@ static int ppe_ft_flow_rows_show(struct seq_file *seq, void *data)
+- 				   &flow->entry.dip.ip4,
+- 				   be16_to_cpu(flow->entry.dport));
+- 		seq_printf(seq,
+--			   " proto:%u fwd:%u index:%d host:%u nexthop:%u my_mac:%d pub_ip:%d packets:%u bytes:%llu\n",
+-+			   " proto:%u fwd:%u index:%d host:%u nexthop:%u my_mac:%d pub_ip:%d packets:%u bytes:%llu ingress_vp:%d pmtu:%u\n",
+- 			   flow->entry.proto, flow->entry.fwd_type, flow->index,
+- 			   flow->entry.host_index, flow->nexthop,
+- 			   flow->my_mac, flow->pub_ip, packets,
+--			   (unsigned long long)bytes);
+-+			   (unsigned long long)bytes, flow->ivp, flow->entry.pmtu);
+- 		ppe_ft_debug_words(seq, "flow_raw", f, flow_words);
+- 		seq_printf(seq,
+- 			   "  flow_dec read:%d valid:%u type:%u host_dst:%u host:%u proto:%lu age:%lu src_l3_valid:%u src_l3:%lu fwd:%lu nexthop:%u nat_l4:%lu service:%lu",
+-diff --git a/drivers/net/ethernet/qualcomm/ppe/ppe_regs.h b/drivers/net/ethernet/qualcomm/ppe/ppe_regs.h
+-index 78ccef9..a6d12c2 100644
+---- a/drivers/net/ethernet/qualcomm/ppe/ppe_regs.h
+-+++ b/drivers/net/ethernet/qualcomm/ppe/ppe_regs.h
+-@@ -692,6 +692,13 @@
+- #define PPE_FLOW_W3_L4_SPORT			GENMASK(27, 12)
+- #define PPE_FLOW_W3_L4_DPORT_LO			GENMASK(31, 28)
+- #define PPE_FLOW_W4_L4_DPORT_HI			GENMASK(11, 0)
+-+#define PPE_FLOW_V4_W4_PMTU_CHECK_L3		BIT(20)
+-+#define PPE_FLOW_V4_W4_PMTU_LO			GENMASK(31, 21)
+-+#define PPE_FLOW_V4_W5_PMTU_HI			GENMASK(2, 0)
+-+#define PPE_FLOW_V6_W2_PMTU_CHECK_L3		BIT(20)
+-+#define PPE_FLOW_V6_W2_PMTU_LO			GENMASK(31, 21)
+-+#define PPE_FLOW_V6_W3_PMTU_HI			GENMASK(2, 0)
+-+#define PPE_FLOW_PMTU_MAX			GENMASK(13, 0)
+- 
+- /* An IPv6 flow entry (entry type 1) spans two flow table entries: 9
+-  * words. Words 0 and 1 match the IPv4 layout and the L4 ports sit at
+-diff --git a/drivers/net/ethernet/qualcomm/ppe/ppe_vp.c b/drivers/net/ethernet/qualcomm/ppe/ppe_vp.c
+-index b3c991b..a9e522d 100644
+---- a/drivers/net/ethernet/qualcomm/ppe/ppe_vp.c
+-+++ b/drivers/net/ethernet/qualcomm/ppe/ppe_vp.c
+-@@ -40,6 +40,7 @@
+- #include <linux/rhashtable.h>
+- #include <linux/rtnetlink.h>
+- #include <linux/regmap.h>
+-+#include <linux/seq_file.h>
+- #include <linux/skbuff.h>
+- 
+- #include <net/ip.h>
+-@@ -499,6 +500,28 @@ bool ppe_vp_rx_fallback(struct ppe_device *ppe_dev, int vp, struct sk_buff *skb)
+- 	return true;
+- }
+- 
+-+void ppe_vp_uplink_show(struct ppe_device *ppe_dev, struct seq_file *seq)
+-+{
+-+	struct ppe_vp *vpt = ppe_dev->vp;
+-+	int i;
+-+
+-+	if (!vpt)
+-+		return;
+-+
+-+	mutex_lock(&vpt->lock);
+-+	for (i = 0; i < PPE_VP_SLOTS; i++) {
+-+		struct ppe_vp_slot *slot = &vpt->slots[i];
+-+
+-+		if (!rcu_access_pointer(slot->dev))
+-+			continue;
+-+		seq_printf(seq, "vp_uplink port:%d hook:%u flows:%d miss_disabled:%u\n",
+-+			   PPE_VP_PORT_BASE + i, slot->hook_registered,
+-+			   atomic_read(&slot->nflows),
+-+			   READ_ONCE(slot->miss_disabled));
+-+	}
+-+	mutex_unlock(&vpt->lock);
+-+}
+-+
+- void ppe_vp_miss_disable(struct ppe_device *ppe_dev, int vp)
+- {
+- 	struct ppe_vp *vpt = ppe_dev->vp;
+-diff --git a/drivers/net/ethernet/qualcomm/ppe/ppe_vp.h b/drivers/net/ethernet/qualcomm/ppe/ppe_vp.h
+-index 94f2f03..79d50e2 100644
+---- a/drivers/net/ethernet/qualcomm/ppe/ppe_vp.h
+-+++ b/drivers/net/ethernet/qualcomm/ppe/ppe_vp.h
+-@@ -12,6 +12,7 @@
+- struct ppe_device;
+- struct net_device;
+- struct sk_buff;
+-+struct seq_file;
+- 
+- /* An installed VP-uplink flow is the authority for source-tagged
+-  * injection. The flowtable embeds this object in its flow lifetime; the
+-@@ -55,6 +56,7 @@ int ppe_vp_get(struct ppe_device *ppe_dev, struct net_device *dev,
+- 	       int priority);
+- void ppe_vp_put(struct ppe_device *ppe_dev, int vp);
+- struct net_device *ppe_vp_dev(struct ppe_device *ppe_dev, int vp);
+-+void ppe_vp_uplink_show(struct ppe_device *ppe_dev, struct seq_file *seq);
+- bool ppe_vp_rx_fallback(struct ppe_device *ppe_dev, int vp,
+- 			struct sk_buff *skb);
+- void ppe_vp_miss_disable(struct ppe_device *ppe_dev, int vp);
+diff --git a/target/linux/qualcommbe/patches-6.18/0913-net-qcom-ppe-count-vp-uplink-path.patch b/target/linux/qualcommbe/patches-6.18/0913-net-qcom-ppe-count-vp-uplink-path.patch
+deleted file mode 100644
+index 36cf83e45c0..00000000000
+--- a/target/linux/qualcommbe/patches-6.18/0913-net-qcom-ppe-count-vp-uplink-path.patch
++++ /dev/null
+@@ -1,410 +0,0 @@
+-Subject: [PATCH] net: qcom-ppe: count virtual-port uplink decisions
+-
+-A Wi-Fi uplink can stop in the netfilter ingress hook, in EDMA TX,
+-or return from PPE on a source-VP RX descriptor. The PPE flow hit
+-counter alone cannot distinguish these cases.
+-
+-Expose per-CPU totals by numeric virtual port in flow_rows. Ingress
+-counts skbs and records one outcome per invocation. EDMA TX counts
+-submitted frames and failures after any GSO segmentation. EDMA RX
+-counts the first source-VP descriptor and completion outcomes.
+-The totals are cumulative across port reuse until driver teardown.
+-
+----
+-diff --git a/drivers/net/ethernet/qualcomm/ppe/edma_rx.c b/drivers/net/ethernet/qualcomm/ppe/edma_rx.c
+-index ba44412..0b737a9 100644
+---- a/drivers/net/ethernet/qualcomm/ppe/edma_rx.c
+-+++ b/drivers/net/ethernet/qualcomm/ppe/edma_rx.c
+-@@ -178,11 +178,19 @@ static void edma_rx_scatter_reset(struct edma_rxdesc_ring *rxdesc_ring)
+- static void edma_rx_vp_punt_finish(struct edma_rxdesc_pri *rxdesc_pri,
+- 				   struct sk_buff *skb, int vp)
+- {
+--	if (edma_rx_deliver_vp(rxdesc_pri, skb))
+-+	struct ppe_device *ppe_dev = edma_ctx->ppe_dev;
+-+
+-+	if (edma_rx_deliver_vp(rxdesc_pri, skb)) {
+-+		ppe_vp_count(ppe_dev, vp, PPE_VP_RX_PEER_VP, 1);
+- 		return;
+-+	}
+- 
+--	if (unlikely(!ppe_vp_rx_fallback(edma_ctx->ppe_dev, vp, skb)))
+-+	if (ppe_vp_rx_fallback(ppe_dev, vp, skb)) {
+-+		ppe_vp_count(ppe_dev, vp, PPE_VP_RX_FALLBACK, 1);
+-+	} else {
+-+		ppe_vp_count(ppe_dev, vp, PPE_VP_RX_DROP, 1);
+- 		dev_kfree_skb_any(skb);
+-+	}
+- }
+- 
+- /* Deliver a reassembled multi-buffer frame whose source is a virtual
+-@@ -207,6 +215,7 @@ static void edma_rx_vp_punt_last_segment(struct edma_rxdesc_ring *rxdesc_ring,
+- 	edma_rx_scatter_reset(rxdesc_ring);
+- 
+- 	if (unlikely(page_mode && !pskb_may_pull(skb_head, ETH_HLEN))) {
+-+		ppe_vp_count(edma_ctx->ppe_dev, vp, PPE_VP_RX_DROP, 1);
+- 		ppe_vp_miss_disable(edma_ctx->ppe_dev, vp);
+- 		dev_kfree_skb_any(skb_head);
+- 		return;
+-@@ -214,6 +223,7 @@ static void edma_rx_vp_punt_last_segment(struct edma_rxdesc_ring *rxdesc_ring,
+- 
+- 	if (unlikely(!pskb_pull(skb_head,
+- 				EDMA_RXDESC_DATA_OFFSET_GET(pdesc_head)))) {
+-+		ppe_vp_count(edma_ctx->ppe_dev, vp, PPE_VP_RX_DROP, 1);
+- 		ppe_vp_miss_disable(edma_ctx->ppe_dev, vp);
+- 		dev_kfree_skb_any(skb_head);
+- 		return;
+-@@ -498,6 +508,7 @@ static void edma_rx_vp_punt_single(struct edma_rxdesc_ring *rxdesc_ring,
+- 	return;
+- 
+- drop:
+-+	ppe_vp_count(edma_ctx->ppe_dev, vp, PPE_VP_RX_DROP, 1);
+- 	ppe_vp_miss_disable(edma_ctx->ppe_dev, vp);
+- 	dev_kfree_skb_any(skb);
+- }
+-@@ -726,6 +737,8 @@ static int edma_rx_reap(struct edma_rxdesc_ring *rxdesc_ring, int budget)
+- 			src_info = EDMA_RXDESC_SRC_INFO_GET(rxdesc_pri);
+- 			src_vp = edma_rx_info_vp(src_info);
+- 			if (unlikely(src_vp >= 0)) {
+-+				ppe_vp_count(edma_ctx->ppe_dev, src_vp,
+-+					     PPE_VP_RX_SOURCE, 1);
+- 				if (likely(!EDMA_RXDESC_MORE_BIT_GET(rxdesc_pri))) {
+- 					edma_rx_vp_punt_single(rxdesc_ring,
+- 							       rxdesc_pri, skb,
+-diff --git a/drivers/net/ethernet/qualcomm/ppe/edma_tx.c b/drivers/net/ethernet/qualcomm/ppe/edma_tx.c
+-index 3551dbd..60a487b 100644
+---- a/drivers/net/ethernet/qualcomm/ppe/edma_tx.c
+-+++ b/drivers/net/ethernet/qualcomm/ppe/edma_tx.c
+-@@ -20,6 +20,7 @@
+- #include "edma_port.h"
+- #include "ppe.h"
+- #include "ppe_regs.h"
+-+#include "ppe_vp.h"
+- 
+- static u32 edma_tx_num_descs_for_sg(struct sk_buff *skb)
+- {
+-@@ -86,6 +87,34 @@ enum edma_tx_gso_status edma_tx_gso_segment(struct sk_buff *skb,
+- 	return EDMA_TX_GSO_SUCCEED;
+- }
+- 
+-+static enum edma_tx_status
+-+edma_tx_vp_submit(struct net_device *dev, struct sk_buff *skb,
+-+		  struct edma_txdesc_ring *ring, struct edma_port_tx_stats *stats,
+-+		  int src_vp)
+-+{
+-+	unsigned int len = skb->len;
+-+	enum edma_tx_status ret;
+-+
+-+	ret = edma_tx_ring_xmit(dev, skb, ring, stats, src_vp);
+-+	if (src_vp < 0)
+-+		return ret;
+-+
+-+	switch (ret) {
+-+	case EDMA_TX_OK:
+-+		ppe_vp_count(edma_ctx->ppe_dev, src_vp, PPE_VP_TX_PACKETS, 1);
+-+		ppe_vp_count(edma_ctx->ppe_dev, src_vp, PPE_VP_TX_BYTES, len);
+-+		break;
+-+	case EDMA_TX_FAIL_NO_DESC:
+-+		ppe_vp_count(edma_ctx->ppe_dev, src_vp, PPE_VP_TX_NO_DESC, 1);
+-+		break;
+-+	case EDMA_TX_FAIL:
+-+		ppe_vp_count(edma_ctx->ppe_dev, src_vp, PPE_VP_TX_FAILED, 1);
+-+		break;
+-+	}
+-+
+-+	return ret;
+-+}
+-+
+- /* Transmit a list of GSO segments on a ring, freeing and counting any
+-  * the ring cannot take, and consuming the whole list. Shared by the port
+-  * transmit and the virtual-port inject, which both software-segment a
+-@@ -100,7 +129,7 @@ void edma_tx_xmit_segs(struct net_device *dev, struct sk_buff *segs,
+- 
+- 		segs = segs->next;
+- 		skb->next = NULL;
+--		if (unlikely(edma_tx_ring_xmit(dev, skb, txdesc_ring, stats,
+-+		if (unlikely(edma_tx_vp_submit(dev, skb, txdesc_ring, stats,
+- 					       src_vp) != EDMA_TX_OK)) {
+- 			dev_kfree_skb_any(skb);
+- 			u64_stats_update_begin(&stats->syncp);
+-@@ -931,6 +960,7 @@ int edma_tx_vp_inject(u32 vp_id, struct sk_buff *skb)
+- 		}
+- 	}
+- 	if (unlikely(!dev)) {
+-+		ppe_vp_count(edma_ctx->ppe_dev, vp_id, PPE_VP_TX_NO_PORT, 1);
+- 		rcu_read_unlock();
+- 		return -ENETDOWN;
+- 	}
+-@@ -957,6 +987,8 @@ int edma_tx_vp_inject(u32 vp_id, struct sk_buff *skb)
+- 		segs = skb_gso_segment(skb, dev->features &
+- 					    ~(NETIF_F_TSO | NETIF_F_TSO6));
+- 		if (IS_ERR_OR_NULL(segs)) {
+-+			ppe_vp_count(edma_ctx->ppe_dev, vp_id,
+-+				     PPE_VP_TX_GSO_FAILED, 1);
+- 			rcu_read_unlock();
+- 			return -ENOMEM;
+- 		}
+-@@ -974,7 +1006,7 @@ int edma_tx_vp_inject(u32 vp_id, struct sk_buff *skb)
+- 	 * exactly as the stack serialises ndo_start_xmit.
+- 	 */
+- 	__netif_tx_lock(txq, cpu);
+--	ret = edma_tx_ring_xmit(dev, skb, txdesc_ring, stats, vp_id);
+-+	ret = edma_tx_vp_submit(dev, skb, txdesc_ring, stats, vp_id);
+- 	__netif_tx_unlock(txq);
+- 
+- 	rcu_read_unlock();
+-diff --git a/drivers/net/ethernet/qualcomm/ppe/ppe_vp.c b/drivers/net/ethernet/qualcomm/ppe/ppe_vp.c
+-index a9e522d..b47e73b 100644
+---- a/drivers/net/ethernet/qualcomm/ppe/ppe_vp.c
+-+++ b/drivers/net/ethernet/qualcomm/ppe/ppe_vp.c
+-@@ -36,6 +36,7 @@
+- #include <linux/mutex.h>
+- #include <linux/netdevice.h>
+- #include <linux/netfilter.h>
+-+#include <linux/percpu.h>
+- #include <linux/rcupdate.h>
+- #include <linux/rhashtable.h>
+- #include <linux/rtnetlink.h>
+-@@ -56,8 +57,13 @@
+- /* The PPE CPU port, whose queue the EDMA rings drain. */
+- #define PPE_VP_CPU_PORT		0
+- 
+-+struct ppe_vp_stats {
+-+	u64 count[PPE_VP_STAT_COUNT];
+-+};
+-+
+- struct ppe_vp_slot {
+- 	struct net_device __rcu *dev;
+-+	struct ppe_vp_stats __percpu *stats;
+- 	struct rhashtable flows;
+- 	atomic_t nflows;
+- 	struct nf_hook_ops nf_ops;
+-@@ -141,6 +147,13 @@ static int ppe_vp_hw_set(struct ppe_device *ppe_dev, int vp, bool active)
+- 					EDMA_CPU_PORT_PROFILE_ID);
+- }
+- 
+-+static unsigned int ppe_vp_ingress_accept(struct ppe_vp_slot *slot,
+-+					  enum ppe_vp_stat reason)
+-+{
+-+	this_cpu_inc(slot->stats->count[reason]);
+-+	return NF_ACCEPT;
+-+}
+-+
+- /* Netfilter ingress hook on a virtual port's bound device: offload the
+-  * wireless->wired uplink. It runs on the receive path before the bridge,
+-  * so it sees the frame with its L2 header already pulled and, for a routed
+-@@ -169,39 +182,39 @@ static unsigned int ppe_vp_ingress(void *priv, struct sk_buff *skb,
+- 	 * breaker before its packet is returned to this receive path.
+- 	 */
+- 	if (smp_load_acquire(&slot->miss_disabled))
+--		return NF_ACCEPT;
+-+		return ppe_vp_ingress_accept(slot, PPE_VP_INGRESS_DISABLED);
+- 
+- 	/* Nothing is offloaded on this virtual port: skip the header
+- 	 * parse, key build and hash of a guaranteed lookup miss.
+- 	 */
+- 	if (!atomic_read(&slot->nflows))
+--		return NF_ACCEPT;
+-+		return ppe_vp_ingress_accept(slot, PPE_VP_INGRESS_NO_FLOWS);
+- 
+- 	if (skb->protocol != htons(ETH_P_IP) &&
+- 	    skb->protocol != htons(ETH_P_IPV6))
+--		return NF_ACCEPT;
+-+		return ppe_vp_ingress_accept(slot, PPE_VP_INGRESS_NON_IP);
+- 
+- 	eth = eth_hdr(skb);
+- 	if (is_multicast_ether_addr(eth->h_dest))
+--		return NF_ACCEPT;
+-+		return ppe_vp_ingress_accept(slot, PPE_VP_INGRESS_MULTICAST);
+- 
+- 	/* Route only frames addressed to us; leave L2-switched intra-LAN
+- 	 * traffic to the bridge. Skipped for a VAP with no bridge master.
+- 	 */
+- 	if (READ_ONCE(slot->host_mac) &&
+- 	    ether_addr_to_u64(eth->h_dest) != READ_ONCE(slot->host_mac))
+--		return NF_ACCEPT;
+-+		return ppe_vp_ingress_accept(slot, PPE_VP_INGRESS_WRONG_DMAC);
+- 
+- 	if (skb->protocol == htons(ETH_P_IP)) {
+- 		const struct iphdr *iph;
+- 
+- 		if (!pskb_may_pull(skb, sizeof(*iph)))
+--			return NF_ACCEPT;
+-+			goto parse_reject;
+- 		iph = ip_hdr(skb);
+- 		if (iph->ihl < 5 || ip_is_fragment(iph) ||
+- 		    (iph->protocol != IPPROTO_TCP &&
+- 		     iph->protocol != IPPROTO_UDP))
+--			return NF_ACCEPT;
+-+			goto parse_reject;
+- 		key.sip.ip4 = iph->saddr;
+- 		key.dip.ip4 = iph->daddr;
+- 		key.protocol = iph->protocol;
+-@@ -210,11 +223,11 @@ static unsigned int ppe_vp_ingress(void *priv, struct sk_buff *skb,
+- 		const struct ipv6hdr *ip6h;
+- 
+- 		if (!pskb_may_pull(skb, sizeof(*ip6h)))
+--			return NF_ACCEPT;
+-+			goto parse_reject;
+- 		ip6h = ipv6_hdr(skb);
+- 		if (ip6h->nexthdr != IPPROTO_TCP &&
+- 		    ip6h->nexthdr != IPPROTO_UDP)
+--			return NF_ACCEPT;
+-+			goto parse_reject;
+- 		key.sip.ip6 = ip6h->saddr;
+- 		key.dip.ip6 = ip6h->daddr;
+- 		key.protocol = ip6h->nexthdr;
+-@@ -223,7 +236,7 @@ static unsigned int ppe_vp_ingress(void *priv, struct sk_buff *skb,
+- 	}
+- 
+- 	if (skb_copy_bits(skb, offset, ports, sizeof(ports)))
+--		return NF_ACCEPT;
+-+		goto parse_reject;
+- 	key.sport = ports[0];
+- 	key.dport = ports[1];
+- 
+-@@ -232,7 +245,7 @@ static unsigned int ppe_vp_ingress(void *priv, struct sk_buff *skb,
+- 				      ppe_vp_flow_params);
+- 	if (!flow) {
+- 		rcu_read_unlock();
+--		return NF_ACCEPT;
+-+		return ppe_vp_ingress_accept(slot, PPE_VP_INGRESS_TUPLE_MISS);
+- 	}
+- 	rcu_read_unlock();
+- 
+-@@ -246,12 +259,16 @@ static unsigned int ppe_vp_ingress(void *priv, struct sk_buff *skb,
+- 	 * completion) and it must not continue up the stack. On any failure
+- 	 * restore the L2 header and let it fall back to the software path.
+- 	 */
+--	if (edma_tx_vp_inject(slot->vp, skb) == 0)
+-+	if (edma_tx_vp_inject(slot->vp, skb) == 0) {
+-+		this_cpu_inc(slot->stats->count[PPE_VP_INGRESS_INJECT_ACCEPTED]);
+- 		return NF_STOLEN;
+-+	}
+- 
+- 	skb_pull(skb, mac_len);
+-+	return ppe_vp_ingress_accept(slot, PPE_VP_INGRESS_INJECT_FAILED);
+- 
+--	return NF_ACCEPT;
+-+parse_reject:
+-+	return ppe_vp_ingress_accept(slot, PPE_VP_INGRESS_PARSE_REJECT);
+- }
+- 
+- /* Register or remove the ingress hook that drives a virtual port's uplink.
+-@@ -500,6 +517,49 @@ bool ppe_vp_rx_fallback(struct ppe_device *ppe_dev, int vp, struct sk_buff *skb)
+- 	return true;
+- }
+- 
+-+void ppe_vp_count(struct ppe_device *ppe_dev, int vp, enum ppe_vp_stat stat,
+-+		  u64 count)
+-+{
+-+	struct ppe_vp *vpt = ppe_dev->vp;
+-+	int i = vp - PPE_VP_PORT_BASE;
+-+
+-+	if (vpt && i >= 0 && i < PPE_VP_SLOTS)
+-+		this_cpu_add(vpt->slots[i].stats->count[stat], count);
+-+}
+-+
+-+static void ppe_vp_stats_show(struct seq_file *seq, struct ppe_vp_slot *slot,
+-+			      int port)
+-+{
+-+	u64 count[PPE_VP_STAT_COUNT] = {}, seen = 0;
+-+	int cpu, stat;
+-+
+-+	for_each_possible_cpu(cpu) {
+-+		struct ppe_vp_stats *stats = per_cpu_ptr(slot->stats, cpu);
+-+
+-+		for (stat = 0; stat < PPE_VP_STAT_COUNT; stat++)
+-+			count[stat] += READ_ONCE(stats->count[stat]);
+-+	}
+-+
+-+	for (stat = 0; stat <= PPE_VP_INGRESS_INJECT_FAILED; stat++)
+-+		seen += count[stat];
+-+	seq_printf(seq,
+-+		   "vp_ingress port:%d seen:%llu disabled:%llu no_flows:%llu non_ip:%llu multicast:%llu wrong_dmac:%llu parse_reject:%llu tuple_miss:%llu inject_accepted:%llu inject_failed:%llu\n",
+-+		   port, seen, count[PPE_VP_INGRESS_DISABLED],
+-+		   count[PPE_VP_INGRESS_NO_FLOWS], count[PPE_VP_INGRESS_NON_IP],
+-+		   count[PPE_VP_INGRESS_MULTICAST], count[PPE_VP_INGRESS_WRONG_DMAC],
+-+		   count[PPE_VP_INGRESS_PARSE_REJECT],
+-+		   count[PPE_VP_INGRESS_TUPLE_MISS],
+-+		   count[PPE_VP_INGRESS_INJECT_ACCEPTED],
+-+		   count[PPE_VP_INGRESS_INJECT_FAILED]);
+-+	seq_printf(seq,
+-+		   "vp_edma port:%d tx_packets:%llu tx_bytes:%llu tx_no_port:%llu tx_gso_failed:%llu tx_no_desc:%llu tx_failed:%llu rx_source:%llu rx_peer_vp:%llu rx_fallback:%llu rx_drop:%llu\n",
+-+		   port, count[PPE_VP_TX_PACKETS], count[PPE_VP_TX_BYTES],
+-+		   count[PPE_VP_TX_NO_PORT], count[PPE_VP_TX_GSO_FAILED],
+-+		   count[PPE_VP_TX_NO_DESC], count[PPE_VP_TX_FAILED],
+-+		   count[PPE_VP_RX_SOURCE], count[PPE_VP_RX_PEER_VP],
+-+		   count[PPE_VP_RX_FALLBACK], count[PPE_VP_RX_DROP]);
+-+}
+-+
+- void ppe_vp_uplink_show(struct ppe_device *ppe_dev, struct seq_file *seq)
+- {
+- 	struct ppe_vp *vpt = ppe_dev->vp;
+-@@ -518,6 +578,7 @@ void ppe_vp_uplink_show(struct ppe_device *ppe_dev, struct seq_file *seq)
+- 			   PPE_VP_PORT_BASE + i, slot->hook_registered,
+- 			   atomic_read(&slot->nflows),
+- 			   READ_ONCE(slot->miss_disabled));
+-+		ppe_vp_stats_show(seq, slot, PPE_VP_PORT_BASE + i);
+- 	}
+- 	mutex_unlock(&vpt->lock);
+- }
+-@@ -666,8 +727,14 @@ int ppe_vp_setup(struct ppe_device *ppe_dev)
+- 	mutex_init(&vp->lock);
+- 	vp->notifier.notifier_call = ppe_vp_netdev_event;
+- 	for (i = 0; i < PPE_VP_SLOTS; i++) {
+--		ret = rhashtable_init(&vp->slots[i].flows,
+--				      &ppe_vp_flow_params);
+-+		struct ppe_vp_slot *slot = &vp->slots[i];
+-+
+-+		slot->stats = devm_alloc_percpu(ppe_dev->dev, struct ppe_vp_stats);
+-+		if (!slot->stats) {
+-+			ret = -ENOMEM;
+-+			goto err_flows;
+-+		}
+-+		ret = rhashtable_init(&slot->flows, &ppe_vp_flow_params);
+- 		if (ret)
+- 			goto err_flows;
+- 	}
+-diff --git a/drivers/net/ethernet/qualcomm/ppe/ppe_vp.h b/drivers/net/ethernet/qualcomm/ppe/ppe_vp.h
+-index 79d50e2..93a819c 100644
+---- a/drivers/net/ethernet/qualcomm/ppe/ppe_vp.h
+-+++ b/drivers/net/ethernet/qualcomm/ppe/ppe_vp.h
+-@@ -48,6 +48,29 @@ struct ppe_vp_flow {
+- #define PPE_VP_PORT_BASE	64
+- #define PPE_VP_SLOTS		8
+- 
+-+enum ppe_vp_stat {
+-+	PPE_VP_INGRESS_DISABLED,
+-+	PPE_VP_INGRESS_NO_FLOWS,
+-+	PPE_VP_INGRESS_NON_IP,
+-+	PPE_VP_INGRESS_MULTICAST,
+-+	PPE_VP_INGRESS_WRONG_DMAC,
+-+	PPE_VP_INGRESS_PARSE_REJECT,
+-+	PPE_VP_INGRESS_TUPLE_MISS,
+-+	PPE_VP_INGRESS_INJECT_ACCEPTED,
+-+	PPE_VP_INGRESS_INJECT_FAILED,
+-+	PPE_VP_TX_NO_PORT,
+-+	PPE_VP_TX_GSO_FAILED,
+-+	PPE_VP_TX_NO_DESC,
+-+	PPE_VP_TX_FAILED,
+-+	PPE_VP_TX_PACKETS,
+-+	PPE_VP_TX_BYTES,
+-+	PPE_VP_RX_SOURCE,
+-+	PPE_VP_RX_PEER_VP,
+-+	PPE_VP_RX_FALLBACK,
+-+	PPE_VP_RX_DROP,
+-+	PPE_VP_STAT_COUNT,
+-+};
+-+
+- int ppe_vp_setup(struct ppe_device *ppe_dev);
+- void ppe_vp_inject_disable(struct ppe_device *ppe_dev);
+- void ppe_vp_teardown(struct ppe_device *ppe_dev);
+-@@ -57,6 +80,8 @@ int ppe_vp_get(struct ppe_device *ppe_dev, struct net_device *dev,
+- void ppe_vp_put(struct ppe_device *ppe_dev, int vp);
+- struct net_device *ppe_vp_dev(struct ppe_device *ppe_dev, int vp);
+- void ppe_vp_uplink_show(struct ppe_device *ppe_dev, struct seq_file *seq);
+-+void ppe_vp_count(struct ppe_device *ppe_dev, int vp, enum ppe_vp_stat stat,
+-+		  u64 count);
+- bool ppe_vp_rx_fallback(struct ppe_device *ppe_dev, int vp,
+- 			struct sk_buff *skb);
+- void ppe_vp_miss_disable(struct ppe_device *ppe_dev, int vp);
+diff --git a/target/linux/qualcommbe/patches-6.18/0914-net-qcom-ppe-inject-from-nft-flowtable.patch b/target/linux/qualcommbe/patches-6.18/0914-net-qcom-ppe-inject-from-nft-flowtable.patch
+deleted file mode 100644
+index 3ca0fb05c7c..00000000000
+--- a/target/linux/qualcommbe/patches-6.18/0914-net-qcom-ppe-inject-from-nft-flowtable.patch
++++ /dev/null
+@@ -1,418 +0,0 @@
+-Subject: [PATCH] net: qcom-ppe: inject virtual port uplink from the flowtable
+-
+-The nft flowtable and VP ingress hook use the same priority. Netfilter
+-prepends a new hook at equal priority, so recreating a flowtable can
+-move software forwarding ahead of VP injection.
+-
+-Try VP injection from the matched flowtable after its MTU, transport
+-state and destination checks. Require the exact installed flow cookie.
+-On a decline, preserve the existing software path. This keeps nft
+-ingress rules and flowtables at their configured priorities.
+-
+----
+-diff --git a/drivers/net/ethernet/qualcomm/ppe/ppe_flowtable.c b/drivers/net/ethernet/qualcomm/ppe/ppe_flowtable.c
+-index 838efb0..93b8010 100644
+---- a/drivers/net/ethernet/qualcomm/ppe/ppe_flowtable.c
+-+++ b/drivers/net/ethernet/qualcomm/ppe/ppe_flowtable.c
+-@@ -2185,6 +2185,7 @@ static int ppe_ft_flow_replace(struct ppe_flowtable *ft,
+- 	}
+- 
+- 	if (flow->ivp >= 0) {
+-+		flow->vp_flow.cookie = flow->cookie;
+- 		flow->vp_flow.key.is_ipv6 = flow->entry.is_ipv6;
+- 		flow->vp_flow.key.protocol =
+- 			flow->entry.proto == PPE_FLOW_PROTOCOL_TCP ?
+-diff --git a/drivers/net/ethernet/qualcomm/ppe/ppe_vp.c b/drivers/net/ethernet/qualcomm/ppe/ppe_vp.c
+-index b47e73b..cc205d3 100644
+---- a/drivers/net/ethernet/qualcomm/ppe/ppe_vp.c
+-+++ b/drivers/net/ethernet/qualcomm/ppe/ppe_vp.c
+-@@ -16,14 +16,10 @@
+-  * so a VP does no learning of its own - the same assisted-learning
+-  * split the rest of the series uses for foreign ports.
+-  *
+-- * The reverse (wireless->wired) direction is offloaded too: a netfilter
+-- * ingress hook on the bound device injects a received frame into the PPE
+-- * tagged with the virtual port as its source (edma_tx_vp_inject), so the
+-- * hardware routes and NATs the uplink. The ingress hook is used rather
+-- * than a netdev_rx_handler because the bound VAP is a bridge port and the
+-- * bridge already owns its rx_handler; the ingress hook runs before the
+-- * bridge and coexists with it. If netfilter ingress hooks are unavailable,
+-- * registration fails open and the independently useful downlink VP remains.
+-+ * The nft flowtable gives the driver a chance to inject a matched uplink
+-+ * frame before it applies the software NAT and forwarding changes.
+-+ * The virtual source port lets PPE route and NAT that frame. If the
+-+ * driver declines the frame, the flowtable continues in software.
+-  */
+- 
+- #include <linux/atomic.h>
+-@@ -35,7 +31,6 @@
+- #include <linux/kernel.h>
+- #include <linux/mutex.h>
+- #include <linux/netdevice.h>
+--#include <linux/netfilter.h>
+- #include <linux/percpu.h>
+- #include <linux/rcupdate.h>
+- #include <linux/rhashtable.h>
+-@@ -45,6 +40,7 @@
+- #include <linux/skbuff.h>
+- 
+- #include <net/ip.h>
+-+#include <net/netfilter/nf_flow_table.h>
+- 
+- #include "edma.h"
+- #include "edma_tx.h"
+-@@ -66,7 +62,8 @@ struct ppe_vp_slot {
+- 	struct ppe_vp_stats __percpu *stats;
+- 	struct rhashtable flows;
+- 	atomic_t nflows;
+--	struct nf_hook_ops nf_ops;
+-+	struct nf_flow_offload_ingress ingress;
+-+	int priority;
+- 	u64 host_mac;		/* router (bridge) MAC; zero = inject all unicast */
+- 	int vp;			/* PPE port id, read by the ingress hook */
+- 	int refcnt;
+-@@ -147,30 +144,29 @@ static int ppe_vp_hw_set(struct ppe_device *ppe_dev, int vp, bool active)
+- 					EDMA_CPU_PORT_PROFILE_ID);
+- }
+- 
+--static unsigned int ppe_vp_ingress_accept(struct ppe_vp_slot *slot,
+--					  enum ppe_vp_stat reason)
+-+static bool ppe_vp_ingress_decline(struct ppe_vp_slot *slot,
+-+				   enum ppe_vp_stat reason)
+- {
+- 	this_cpu_inc(slot->stats->count[reason]);
+--	return NF_ACCEPT;
+-+	return false;
+- }
+- 
+--/* Netfilter ingress hook on a virtual port's bound device: offload the
+-+/* Flowtable ingress callback on a virtual port's bound device: offload the
+-  * wireless->wired uplink. It runs on the receive path before the bridge,
+-  * so it sees the frame with its L2 header already pulled and, for a routed
+-  * frame crossing a bridged VAP, pkt_type still PACKET_OTHERHOST (the bridge
+-  * reclassifies later) - so the decision keys on the L2/L3 headers, not
+-  * pkt_type.
+-  *
+-- * Only a unicast IPv4/IPv6 packet whose exact original tuple is present in
+-- * the slot's installed-flow table is injected. New connections, local
+-- * traffic and any rule which failed hardware installation therefore stay on
+-- * the software path. An unexpected miss trips a persistent per-VP fail-open
+-- * circuit before its packet is returned to this device's receive stack.
+-+ * The tuple and cookie must match the installed rule for the packet's
+-+ * direction. A miss in PPE trips the persistent per-VP fail-open circuit
+-+ * before its packet is returned to the device's receive stack.
+-  */
+--static unsigned int ppe_vp_ingress(void *priv, struct sk_buff *skb,
+--				   const struct nf_hook_state *state)
+-+static bool ppe_vp_ingress(struct nf_flow_offload_ingress *ingress,
+-+			   struct sk_buff *skb, unsigned long cookie)
+- {
+--	struct ppe_vp_slot *slot = priv;
+-+	struct ppe_vp_slot *slot = container_of(ingress, struct ppe_vp_slot,
+-+						 ingress);
+- 	struct ppe_vp_flow_key key = {};
+- 	struct ppe_vp_flow *flow;
+- 	const struct ethhdr *eth;
+-@@ -182,28 +178,28 @@ static unsigned int ppe_vp_ingress(void *priv, struct sk_buff *skb,
+- 	 * breaker before its packet is returned to this receive path.
+- 	 */
+- 	if (smp_load_acquire(&slot->miss_disabled))
+--		return ppe_vp_ingress_accept(slot, PPE_VP_INGRESS_DISABLED);
+-+		return ppe_vp_ingress_decline(slot, PPE_VP_INGRESS_DISABLED);
+- 
+- 	/* Nothing is offloaded on this virtual port: skip the header
+- 	 * parse, key build and hash of a guaranteed lookup miss.
+- 	 */
+- 	if (!atomic_read(&slot->nflows))
+--		return ppe_vp_ingress_accept(slot, PPE_VP_INGRESS_NO_FLOWS);
+-+		return ppe_vp_ingress_decline(slot, PPE_VP_INGRESS_NO_FLOWS);
+- 
+- 	if (skb->protocol != htons(ETH_P_IP) &&
+- 	    skb->protocol != htons(ETH_P_IPV6))
+--		return ppe_vp_ingress_accept(slot, PPE_VP_INGRESS_NON_IP);
+-+		return ppe_vp_ingress_decline(slot, PPE_VP_INGRESS_NON_IP);
+- 
+- 	eth = eth_hdr(skb);
+- 	if (is_multicast_ether_addr(eth->h_dest))
+--		return ppe_vp_ingress_accept(slot, PPE_VP_INGRESS_MULTICAST);
+-+		return ppe_vp_ingress_decline(slot, PPE_VP_INGRESS_MULTICAST);
+- 
+- 	/* Route only frames addressed to us; leave L2-switched intra-LAN
+- 	 * traffic to the bridge. Skipped for a VAP with no bridge master.
+- 	 */
+- 	if (READ_ONCE(slot->host_mac) &&
+- 	    ether_addr_to_u64(eth->h_dest) != READ_ONCE(slot->host_mac))
+--		return ppe_vp_ingress_accept(slot, PPE_VP_INGRESS_WRONG_DMAC);
+-+		return ppe_vp_ingress_decline(slot, PPE_VP_INGRESS_WRONG_DMAC);
+- 
+- 	if (skb->protocol == htons(ETH_P_IP)) {
+- 		const struct iphdr *iph;
+-@@ -243,9 +239,9 @@ static unsigned int ppe_vp_ingress(void *priv, struct sk_buff *skb,
+- 	rcu_read_lock();
+- 	flow = rhashtable_lookup_fast(&slot->flows, &key,
+- 				      ppe_vp_flow_params);
+--	if (!flow) {
+-+	if (!flow || flow->cookie != cookie) {
+- 		rcu_read_unlock();
+--		return ppe_vp_ingress_accept(slot, PPE_VP_INGRESS_TUPLE_MISS);
+-+		return ppe_vp_ingress_decline(slot, PPE_VP_INGRESS_TUPLE_MISS);
+- 	}
+- 	rcu_read_unlock();
+- 
+-@@ -261,22 +257,16 @@ static unsigned int ppe_vp_ingress(void *priv, struct sk_buff *skb,
+- 	 */
+- 	if (edma_tx_vp_inject(slot->vp, skb) == 0) {
+- 		this_cpu_inc(slot->stats->count[PPE_VP_INGRESS_INJECT_ACCEPTED]);
+--		return NF_STOLEN;
+-+		return true;
+- 	}
+- 
+- 	skb_pull(skb, mac_len);
+--	return ppe_vp_ingress_accept(slot, PPE_VP_INGRESS_INJECT_FAILED);
+-+	return ppe_vp_ingress_decline(slot, PPE_VP_INGRESS_INJECT_FAILED);
+- 
+- parse_reject:
+--	return ppe_vp_ingress_accept(slot, PPE_VP_INGRESS_PARSE_REJECT);
+-+	return ppe_vp_ingress_decline(slot, PPE_VP_INGRESS_PARSE_REJECT);
+- }
+- 
+--/* Register or remove the ingress hook that drives a virtual port's uplink.
+-- * nf_register_net_hook() serialises on its own mutex (no rtnl needed), so
+-- * this is safe from the slot-allocation path; the hook is lockless and
+-- * never takes the slot mutex, so registering it under that mutex cannot
+-- * deadlock against a packet arriving the moment it goes live.
+-- */
+- static u64 ppe_vp_host_mac(struct net_device *dev)
+- {
+- 	struct net_device *master;
+-@@ -313,29 +303,22 @@ static int ppe_vp_hook_register(struct ppe_vp_slot *slot,
+- 
+- 	slot->vp = vp;
+- 	WRITE_ONCE(slot->host_mac, ppe_vp_host_mac(dev));
+--	slot->nf_ops.hook = ppe_vp_ingress;
+--	slot->nf_ops.pf = NFPROTO_NETDEV;
+--	slot->nf_ops.hooknum = NF_NETDEV_INGRESS;
+--	/* Match the nft flowtable hook which admitted these tuples, so
+--	 * interception preserves the user's ingress-policy ordering.
+--	 */
+--	slot->nf_ops.priority = priority;
+--	slot->nf_ops.dev = dev;
+--	slot->nf_ops.priv = slot;
+--
+--	ret = nf_register_net_hook(dev_net(dev), &slot->nf_ops);
+-+	slot->priority = priority;
+-+	slot->ingress.dev = dev;
+-+	slot->ingress.xmit = ppe_vp_ingress;
+-+	ret = nf_flow_offload_ingress_register(&slot->ingress);
+- 	if (!ret)
+- 		slot->hook_registered = true;
+- 	return ret;
+- }
+- 
+--static void ppe_vp_hook_unregister(struct ppe_vp_slot *slot,
+--				   struct net_device *dev)
+-+/* The RCU ingress callback does not take the slot mutex. */
+-+static void ppe_vp_hook_unregister(struct ppe_vp_slot *slot)
+- {
+- 	if (!slot->hook_registered)
+- 		return;
+- 
+--	nf_unregister_net_hook(dev_net(dev), &slot->nf_ops);
+-+	nf_flow_offload_ingress_unregister(&slot->ingress);
+- 	slot->hook_registered = false;
+- }
+- 
+-@@ -346,10 +329,9 @@ static void ppe_vp_hook_unregister(struct ppe_vp_slot *slot,
+- static void ppe_vp_slot_release(struct ppe_device *ppe_dev,
+- 				struct ppe_vp *vp, int i)
+- {
+--	struct net_device *dev = rcu_access_pointer(vp->slots[i].dev);
+- 	int ret;
+- 
+--	ppe_vp_hook_unregister(&vp->slots[i], dev);
+-+	ppe_vp_hook_unregister(&vp->slots[i]);
+- 	ret = ppe_vp_hw_set(ppe_dev, PPE_VP_PORT_BASE + i, false);
+- 	if (ret) {
+- 		vp->slots[i].poisoned = true;
+-@@ -390,11 +372,11 @@ int ppe_vp_get(struct ppe_device *ppe_dev, struct net_device *dev,
+- 
+- 	for (i = 0; i < PPE_VP_SLOTS; i++) {
+- 		if (rcu_access_pointer(vp->slots[i].dev) == dev) {
+--			/* One hook cannot represent two differently ordered
+--			 * flowtables. Keep the later rule in software.
+-+			/* Keep rules from differently ordered flowtables
+-+			 * from sharing the same virtual source port.
+- 			 */
+- 			if (vp->slots[i].hook_registered &&
+--			    vp->slots[i].nf_ops.priority != priority) {
+-+			    vp->slots[i].priority != priority) {
+- 				mutex_unlock(&vp->lock);
+- 				return -EOPNOTSUPP;
+- 			}
+-@@ -764,12 +746,8 @@ void ppe_vp_inject_disable(struct ppe_device *ppe_dev)
+- 
+- 	mutex_lock(&vp->lock);
+- 	vp->inject_disabled = true;
+--	for (i = 0; i < PPE_VP_SLOTS; i++) {
+--		struct net_device *dev = rcu_access_pointer(vp->slots[i].dev);
+--
+--		if (dev)
+--			ppe_vp_hook_unregister(&vp->slots[i], dev);
+--	}
+-+	for (i = 0; i < PPE_VP_SLOTS; i++)
+-+		ppe_vp_hook_unregister(&vp->slots[i]);
+- 	mutex_unlock(&vp->lock);
+- }
+- 
+-diff --git a/drivers/net/ethernet/qualcomm/ppe/ppe_vp.h b/drivers/net/ethernet/qualcomm/ppe/ppe_vp.h
+-index 93a819c..926fd25 100644
+---- a/drivers/net/ethernet/qualcomm/ppe/ppe_vp.h
+-+++ b/drivers/net/ethernet/qualcomm/ppe/ppe_vp.h
+-@@ -32,6 +32,7 @@ struct ppe_vp_flow_key {
+- struct ppe_vp_flow {
+- 	struct rhash_head node;
+- 	struct ppe_vp_flow_key key;
+-+	unsigned long cookie;
+- 	bool inserted;
+- };
+- 
+-diff --git a/include/net/netfilter/nf_flow_table.h b/include/net/netfilter/nf_flow_table.h
+-index 33b7b93..3e15ace 100644
+---- a/include/net/netfilter/nf_flow_table.h
+-+++ b/include/net/netfilter/nf_flow_table.h
+-@@ -323,6 +323,16 @@ int nf_flow_offload_xdp_setup(struct nf_flowtable *flowtable,
+- 			      struct net_device *dev,
+- 			      enum flow_block_command cmd);
+- 
+-+struct nf_flow_offload_ingress {
+-+	struct list_head list;
+-+	struct net_device *dev;
+-+	bool (*xmit)(struct nf_flow_offload_ingress *ingress,
+-+		     struct sk_buff *skb, unsigned long cookie);
+-+};
+-+
+-+int nf_flow_offload_ingress_register(struct nf_flow_offload_ingress *ingress);
+-+void nf_flow_offload_ingress_unregister(struct nf_flow_offload_ingress *ingress);
+-+
+- unsigned int nf_flow_offload_ip_hook(void *priv, struct sk_buff *skb,
+- 				     const struct nf_hook_state *state);
+- unsigned int nf_flow_offload_ipv6_hook(void *priv, struct sk_buff *skb,
+-diff --git a/net/netfilter/nf_flow_table_ip.c b/net/netfilter/nf_flow_table_ip.c
+-index 1be506a..f4ac299 100644
+---- a/net/netfilter/nf_flow_table_ip.c
+-+++ b/net/netfilter/nf_flow_table_ip.c
+-@@ -2,6 +2,7 @@
+- #include <linux/kernel.h>
+- #include <linux/init.h>
+- #include <linux/module.h>
+-+#include <linux/mutex.h>
+- #include <linux/netfilter.h>
+- #include <linux/rhashtable.h>
+- #include <linux/ip.h>
+-@@ -19,6 +20,62 @@
+- #include <linux/tcp.h>
+- #include <linux/udp.h>
+- 
+-+#define NF_FLOW_FORWARD_CONSUMED 2
+-+
+-+static LIST_HEAD(nf_flow_ingress_devices);
+-+static DEFINE_MUTEX(nf_flow_ingress_lock);
+-+
+-+int nf_flow_offload_ingress_register(struct nf_flow_offload_ingress *ingress)
+-+{
+-+	struct nf_flow_offload_ingress *registered;
+-+	int ret = 0;
+-+
+-+	mutex_lock(&nf_flow_ingress_lock);
+-+	list_for_each_entry(registered, &nf_flow_ingress_devices, list) {
+-+		if (registered->dev == ingress->dev) {
+-+			ret = -EBUSY;
+-+			goto out;
+-+		}
+-+	}
+-+	list_add_rcu(&ingress->list, &nf_flow_ingress_devices);
+-+out:
+-+	mutex_unlock(&nf_flow_ingress_lock);
+-+	return ret;
+-+}
+-+EXPORT_SYMBOL_GPL(nf_flow_offload_ingress_register);
+-+
+-+void nf_flow_offload_ingress_unregister(struct nf_flow_offload_ingress *ingress)
+-+{
+-+	mutex_lock(&nf_flow_ingress_lock);
+-+	list_del_rcu(&ingress->list);
+-+	mutex_unlock(&nf_flow_ingress_lock);
+-+	synchronize_net();
+-+}
+-+EXPORT_SYMBOL_GPL(nf_flow_offload_ingress_unregister);
+-+
+-+/* Called under the netfilter RCU read lock. The driver must match the
+-+ * FLOW_CLS_REPLACE cookie for this direction. A decline leaves the skb
+-+ * for software offload.
+-+ */
+-+static bool nf_flow_ingress_xmit(struct nf_flowtable *table,
+-+				 struct flow_offload *flow,
+-+				 const struct flow_offload_tuple *tuple,
+-+				 const struct net_device *in, struct sk_buff *skb)
+-+{
+-+	struct nf_flow_offload_ingress *ingress;
+-+
+-+	if (!nf_flowtable_hw_offload(table) ||
+-+	    !test_bit(NF_FLOW_HW, &flow->flags))
+-+		return false;
+-+
+-+	list_for_each_entry_rcu(ingress, &nf_flow_ingress_devices, list) {
+-+		if (ingress->dev == in)
+-+			return ingress->xmit(ingress, skb, (unsigned long)tuple);
+-+	}
+-+
+-+	return false;
+-+}
+-+
+- static int nf_flow_state_check(struct flow_offload *flow, int proto,
+- 			       struct sk_buff *skb, unsigned int thoff)
+- {
+-@@ -403,6 +460,12 @@ static int nf_flow_offload_forward(struct nf_flowtable_ctx *ctx,
+- 		return 0;
+- 	}
+- 
+-+	if (nf_flow_ingress_xmit(flow_table, flow, &tuplehash->tuple,
+-+				 ctx->in, skb)) {
+-+		flow_offload_refresh(flow_table, flow, false);
+-+		return NF_FLOW_FORWARD_CONSUMED;
+-+	}
+-+
+- 	if (skb_try_make_writable(skb, thoff + ctx->hdrsize))
+- 		return -1;
+- 
+-@@ -444,6 +507,8 @@ nf_flow_offload_ip_hook(void *priv, struct sk_buff *skb,
+- 		return NF_ACCEPT;
+- 
+- 	ret = nf_flow_offload_forward(&ctx, flow_table, tuplehash, skb);
+-+	if (ret == NF_FLOW_FORWARD_CONSUMED)
+-+		return NF_STOLEN;
+- 	if (ret < 0)
+- 		return NF_DROP;
+- 	else if (ret == 0)
+-@@ -692,6 +757,12 @@ static int nf_flow_offload_ipv6_forward(struct nf_flowtable_ctx *ctx,
+- 		return 0;
+- 	}
+- 
+-+	if (nf_flow_ingress_xmit(flow_table, flow, &tuplehash->tuple,
+-+				 ctx->in, skb)) {
+-+		flow_offload_refresh(flow_table, flow, false);
+-+		return NF_FLOW_FORWARD_CONSUMED;
+-+	}
+-+
+- 	if (skb_try_make_writable(skb, thoff + ctx->hdrsize))
+- 		return -1;
+- 
+-@@ -749,6 +820,8 @@ nf_flow_offload_ipv6_hook(void *priv, struct sk_buff *skb,
+- 		return NF_ACCEPT;
+- 
+- 	ret = nf_flow_offload_ipv6_forward(&ctx, flow_table, tuplehash, skb);
+-+	if (ret == NF_FLOW_FORWARD_CONSUMED)
+-+		return NF_STOLEN;
+- 	if (ret < 0)
+- 		return NF_DROP;
+- 	else if (ret == 0)
+diff --git a/target/linux/qualcommbe/patches-6.18/0915-net-qcom-ppe-report-vp-hardware-ingress.patch b/target/linux/qualcommbe/patches-6.18/0915-net-qcom-ppe-report-vp-hardware-ingress.patch
+deleted file mode 100644
+index aff0e3a798d..00000000000
+--- a/target/linux/qualcommbe/patches-6.18/0915-net-qcom-ppe-report-vp-hardware-ingress.patch
++++ /dev/null
+@@ -1,155 +0,0 @@
+-Subject: [PATCH] net: qcom-ppe: report hardware receive counts for VP uplink
+-
+-EDMA submission counts show the DMA path accepted a frame. Enable the
+-independent PPE receive counter for active virtual ports and report it
+-alongside the EDMA counts. Preserve the rest of the MRU/MTU table row
+-and allow forwarding to continue if the counter cannot be enabled.
+-
+-Show the per-flow counter read status so a register access failure
+-can be distinguished from an empty counter. Leave flow statistics and
+-packet forwarding semantics unchanged.
+-
+----
+-diff --git a/drivers/net/ethernet/qualcomm/ppe/ppe_flowtable.c b/drivers/net/ethernet/qualcomm/ppe/ppe_flowtable.c
+-index 93b8010..e22be70 100644
+---- a/drivers/net/ethernet/qualcomm/ppe/ppe_flowtable.c
+-+++ b/drivers/net/ethernet/qualcomm/ppe/ppe_flowtable.c
+-@@ -2968,7 +2968,7 @@ static int ppe_ft_flow_rows_show(struct seq_file *seq, void *data)
+- 		} host_ip = {}, inline_ip = {};
+- 		__be32 dnat_ip, pub_ip_addr;
+- 		u8 dmac[ETH_ALEN];
+--		int flow_err, host_err, nh_err, in_err, eg_err;
+-+		int flow_err, host_err, nh_err, in_err, eg_err, stats_err;
+- 		int my_mac_err = 0, pub_ip_err = 0;
+- 		int flow_words, host_words;
+- 		bool key_match, source_match;
+-@@ -3013,7 +3013,8 @@ static int ppe_ft_flow_rows_show(struct seq_file *seq, void *data)
+- 			pub_ip_err = regmap_read(ft->ppe_dev->regmap, reg,
+- 					     &pub_ip);
+- 		}
+--		ppe_flow_stats_get(ft->ppe_dev, flow->index, &packets, &bytes);
+-+		stats_err = ppe_flow_stats_get(ft->ppe_dev, flow->index,
+-+					       &packets, &bytes);
+- 
+- 		if (flow->entry.is_ipv6) {
+- 			ppe_ft_host_ip6_decode(&host_ip.ip6, h);
+-@@ -3065,11 +3066,12 @@ static int ppe_ft_flow_rows_show(struct seq_file *seq, void *data)
+- 				   &flow->entry.dip.ip4,
+- 				   be16_to_cpu(flow->entry.dport));
+- 		seq_printf(seq,
+--			   " proto:%u fwd:%u index:%d host:%u nexthop:%u my_mac:%d pub_ip:%d packets:%u bytes:%llu ingress_vp:%d pmtu:%u\n",
+-+			   " proto:%u fwd:%u index:%d host:%u nexthop:%u my_mac:%d pub_ip:%d packets:%u bytes:%llu ingress_vp:%d pmtu:%u counter_read:%d\n",
+- 			   flow->entry.proto, flow->entry.fwd_type, flow->index,
+- 			   flow->entry.host_index, flow->nexthop,
+- 			   flow->my_mac, flow->pub_ip, packets,
+--			   (unsigned long long)bytes, flow->ivp, flow->entry.pmtu);
+-+			   (unsigned long long)bytes, flow->ivp, flow->entry.pmtu,
+-+			   stats_err);
+- 		ppe_ft_debug_words(seq, "flow_raw", f, flow_words);
+- 		seq_printf(seq,
+- 			   "  flow_dec read:%d valid:%u type:%u host_dst:%u host:%u proto:%lu age:%lu src_l3_valid:%u src_l3:%lu fwd:%lu nexthop:%u nat_l4:%lu service:%lu",
+-@@ -3176,6 +3178,7 @@ static int ppe_ft_flows_show(struct seq_file *seq, void *data)
+- 	while ((flow = rhashtable_walk_next(&iter))) {
+- 		u32 w0 = 0, packets = 0;
+- 		u64 bytes = 0;
+-+		int stats_err;
+- 
+- 		if (IS_ERR(flow)) {
+- 			if (PTR_ERR(flow) == -EAGAIN)
+-@@ -3186,7 +3189,8 @@ static int ppe_ft_flows_show(struct seq_file *seq, void *data)
+- 		regmap_read(ft->ppe_dev->regmap,
+- 			    PPE_FLOW_TBL_ADDR + PPE_FLOW_TBL_INC * flow->index,
+- 			    &w0);
+--		ppe_flow_stats_get(ft->ppe_dev, flow->index, &packets, &bytes);
+-+		stats_err = ppe_flow_stats_get(ft->ppe_dev, flow->index,
+-+					       &packets, &bytes);
+- 
+- 		if (flow->entry.is_ipv6)
+- 			seq_printf(seq, "[%pI6c]:%u -> [%pI6c]:%u",
+-@@ -3201,11 +3205,11 @@ static int ppe_ft_flows_show(struct seq_file *seq, void *data)
+- 				   &flow->entry.dip.ip4,
+- 				   be16_to_cpu(flow->entry.dport));
+- 		seq_printf(seq,
+--			   " proto:%u index:%d valid:%u host:%u host_dst:%u nexthop:%u packets:%u bytes:%llu\n",
+-+			   " proto:%u index:%d valid:%u host:%u host_dst:%u nexthop:%u packets:%u bytes:%llu counter_read:%d\n",
+- 			   flow->entry.proto, flow->index,
+- 			   !!(w0 & PPE_FLOW_W0_VALID), flow->entry.host_index,
+- 			   !!(w0 & PPE_FLOW_W0_HOST_INDEX_TYPE), flow->nexthop,
+--			   packets, (unsigned long long)bytes);
+-+			   packets, (unsigned long long)bytes, stats_err);
+- 	}
+- 	rhashtable_walk_stop(&iter);
+- 	rhashtable_walk_exit(&iter);
+-diff --git a/drivers/net/ethernet/qualcomm/ppe/ppe_vp.c b/drivers/net/ethernet/qualcomm/ppe/ppe_vp.c
+-index cc205d3..ac76985 100644
+---- a/drivers/net/ethernet/qualcomm/ppe/ppe_vp.c
+-+++ b/drivers/net/ethernet/qualcomm/ppe/ppe_vp.c
+-@@ -91,6 +91,25 @@ static const struct rhashtable_params ppe_vp_flow_params = {
+-  * of a virtual port. The field set mirrors the vendor driver's
+-  * ppe_drv_port_alloc() for a wireless virtual port.
+-  */
+-+static u32 ppe_vp_mru_mtu_reg(int vp)
+-+{
+-+	return PPE_MRU_MTU_CTRL_TBL_ADDR + PPE_MRU_MTU_CTRL_TBL_INC * vp;
+-+}
+-+
+-+static int ppe_vp_rx_counter_enable(struct ppe_device *ppe_dev, int vp)
+-+{
+-+	u32 reg = ppe_vp_mru_mtu_reg(vp);
+-+	u32 row[3];
+-+	int ret;
+-+
+-+	ret = regmap_bulk_read(ppe_dev->regmap, reg, row, ARRAY_SIZE(row));
+-+	if (ret || (row[1] & PPE_MRU_MTU_CTRL_W1_RX_CNT_EN))
+-+		return ret;
+-+
+-+	PPE_MRU_MTU_CTRL_SET_RX_CNT_EN(row, true);
+-+	return regmap_bulk_write(ppe_dev->regmap, reg, row, ARRAY_SIZE(row));
+-+}
+-+
+- static int ppe_vp_hw_set(struct ppe_device *ppe_dev, int vp, bool active)
+- {
+- 	struct ppe_queue_ucast_dest queue_dst = {};
+-@@ -128,6 +147,12 @@ static int ppe_vp_hw_set(struct ppe_device *ppe_dev, int vp, bool active)
+- 		if (ret)
+- 			return ret;
+- 
+-+		ret = ppe_vp_rx_counter_enable(ppe_dev, vp);
+-+		if (ret)
+-+			dev_warn_ratelimited(ppe_dev->dev,
+-+					     "VP %d RX counter enable failed: %d\n",
+-+					     vp, ret);
+-+
+- 		ret = regmap_bulk_write(ppe_dev->regmap, reg, tbl,
+- 					ARRAY_SIZE(tbl));
+- 		if (ret)
+-@@ -542,6 +567,21 @@ static void ppe_vp_stats_show(struct seq_file *seq, struct ppe_vp_slot *slot,
+- 		   count[PPE_VP_RX_FALLBACK], count[PPE_VP_RX_DROP]);
+- }
+- 
+-+static void ppe_vp_rx_counter_show(struct ppe_device *ppe_dev,
+-+				   struct seq_file *seq, int vp)
+-+{
+-+	u32 reg = PPE_PORT_RX_CNT_TBL_ADDR + PPE_PORT_RX_CNT_TBL_INC * vp;
+-+	u32 cfg = 0, packets = 0;
+-+	int cfg_err, cnt_err;
+-+
+-+	cfg_err = regmap_read(ppe_dev->regmap,
+-+			      ppe_vp_mru_mtu_reg(vp) + sizeof(u32), &cfg);
+-+	cnt_err = regmap_read(ppe_dev->regmap, reg, &packets);
+-+	seq_printf(seq, "vp_ppe_rx port:%d cfg_read:%d enabled:%u read:%d packets:%u\n",
+-+		   vp, cfg_err, !!(cfg & PPE_MRU_MTU_CTRL_W1_RX_CNT_EN),
+-+		   cnt_err, packets);
+-+}
+-+
+- void ppe_vp_uplink_show(struct ppe_device *ppe_dev, struct seq_file *seq)
+- {
+- 	struct ppe_vp *vpt = ppe_dev->vp;
+-@@ -561,6 +601,7 @@ void ppe_vp_uplink_show(struct ppe_device *ppe_dev, struct seq_file *seq)
+- 			   atomic_read(&slot->nflows),
+- 			   READ_ONCE(slot->miss_disabled));
+- 		ppe_vp_stats_show(seq, slot, PPE_VP_PORT_BASE + i);
+-+		ppe_vp_rx_counter_show(ppe_dev, seq, PPE_VP_PORT_BASE + i);
+- 	}
+- 	mutex_unlock(&vpt->lock);
+- }
+-- 
+2.43.0
+

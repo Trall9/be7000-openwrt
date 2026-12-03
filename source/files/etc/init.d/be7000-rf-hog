@@ -10,7 +10,21 @@ STOP=90
 
 USE_PROCD=0
 
+# In split/MLO mode the QCN9274 runs dual-MAC firmware and needs the other
+# routing (TLMM6 high, TLMM7 low). /etc/init.d/be7000-5g-split (START=09)
+# already set the lines for the mode ath12k will boot in, so keep out of the
+# way when modules.conf asks for the split board id.
+split_selected() {
+	local id
+	id="$(sed -n 's/^options ath12k board_id=\(0x[0-9a-fA-F]*\|[0-9]*\).*/\1/p' /etc/modules.conf 2>/dev/null)"
+	[ -n "$id" ] && [ $((id & 0x1000)) -ne 0 ]
+}
+
 start_service() {
+	if split_selected; then
+		logger -t be7000-rf-hog "5 GHz split selected, RF lines left to be7000-5g-split"
+		return 0
+	fi
 	echo 518 > /sys/class/gpio/export 2>/dev/null
 	echo 519 > /sys/class/gpio/export 2>/dev/null
 	[ -w /sys/class/gpio/gpio518/direction ] && echo low  > /sys/class/gpio/gpio518/direction

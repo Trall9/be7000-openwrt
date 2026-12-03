@@ -1,0 +1,199 @@
+#!/bin/sh
+# be7000-diag - collect the data needed to explain slow Wi-Fi / slow WAN.
+#
+# English only on purpose: a script pasted into a terminal with a different
+# codepage loses Russian text, so nothing here depends on the locale.
+#
+#   be7000-diag            print the report (also saved in /tmp/be7000-diag.txt)
+#   be7000-diag aql        show current mac80211 AQL limits
+#   be7000-diag aql huge   AQL 1000000 1000000 (what beta5.3.2 applied)
+#   be7000-diag aql def    AQL back to the mac80211 defaults 5000 12000
+#   be7000-diag offload    show software flow offload state + flowtables
+#   be7000-diag offload 0  disable flow offload (fw4 reload)
+#   be7000-diag offload 1  enable flow offload (fw4 reload)
+#
+# A/B recipe (same speedtest server every time):
+#   1. speedtest                     baseline
+#   2. be7000-diag aql def           limits back to default
+#   3. sleep 20; speedtest           compare download
+#   4. be7000-diag offload 0
+#   5. speedtest                     only if step 3 changed nothing
+#   6. be7000-diag                   send the report
+
+set -u
+
+AQ_DEF="5000 12000"
+AQ_HUGE="1000000 1000000"
+
+s() { echo; echo "=== $*"; }
+have() { command -v "$1" >/dev/null 2>&1; }
+# keep the output readable when the script is run somewhere without uci
+have uci || uci() { return 0; }
+
+aql_files() {
+	for p in /sys/kernel/debug/ieee80211/phy*/aql_txq_limit; do
+		[ -e "$p" ] && echo "$p"
+	done
+}
+
+aql_show() {
+	found=0
+	for f in $(aql_files); do
+		found=1
+		echo "--- $f"
+		cat "$f" 2>/dev/null
+	done
+	[ "$found" = 1 ] || echo "no aql_txq_limit in debugfs (debugfs not mounted?)"
+}
+
+aql_set() {
+	n=0
+	for f in $(aql_files); do
+		i=0
+		while [ "$i" -lt 4 ]; do
+			echo "$i $*" > "$f" 2>/dev/null
+			i=$((i + 1))
+			n=$((n + 1))
+		done
+	done
+	echo "wrote AQL '$*' to $n queue(s)"
+}
+
+offload_show() {
+	echo "flow_offloading      = $(uci -q get firewall.@defaults[0].flow_offloading)"
+	echo "flow_offloading_hw   = $(uci -q get firewall.@defaults[0].flow_offloading_hw)"
+	echo "packet_steering      = $(uci -q get network.globals.packet_steering)"
+	if have nft; then
+		echo "--- nft flowtables"
+		nft list flowtables inet 2>/dev/null || echo "(none)"
+	fi
+}
+
+offload_set() {
+	uci -q set firewall.@defaults[0].flow_offloading="$1"
+	if [ "$1" = 1 ]; then
+		uci -q set firewall.@defaults[0].flow_offloading_hw='0'
+	fi
+	uci -q commit firewall
+	fw4 -q reload && echo "flow_offloading=$1, fw4 reloaded"
+}
+
+report() {
+	echo "be7000-diag $(date '+%Y-%m-%d %H:%M:%S')"
+
+	s system
+	[ -r /etc/openwrt_release ] && . /etc/openwrt_release
+	echo "release : ${DISTRIB_DESCRIPTION:-unknown}"
+	echo "kernel  : $(uname -r)"
+	echo "uptime  : $(uptime | sed 's/^ *//')"
+	echo "board   : $(cat /tmp/sysinfo/model 2>/dev/null)"
+
+	s "5 GHz mode (be7000-5g-split)"
+	echo "mode_5g    : $(uci -q get be7000.wifi.mode_5g)"
+	echo "split_5g   : $(uci -q get be7000.wifi.split_5g)"
+	echo "board_id   : $(cat /sys/module/ath12k/parameters/board_id 2>/dev/null)"
+	echo "modules.conf: $(sed -n '/board_id/p' /etc/modules.conf 2>/dev/null)"
+	for g in 518 519; do
+		if [ -d /sys/class/gpio/gpio$g ]; then
+			echo "gpio$g     : dir=$(cat /sys/class/gpio/gpio$g/direction 2>/dev/null) val=$(cat /sys/class/gpio/gpio$g/value 2>/dev/null)"
+		else
+			echo "gpio$g     : not exported"
+		fi
+	done
+
+	s "radios and channels"
+	if have iw; then
+		for d in $(iw dev 2>/dev/null | sed -n 's/^phy#\([0-9]*\)$/\1/p'); do
+			echo "--- phy$d"
+			iw dev 2>/dev/null | awk -v p="phy#$d" '
+				$0 == p {inp = 1; next}
+				/^phy#/ {inp = 0}
+				inp {print "  " $0}'
+		done
+		for w in $(uci -q show wireless 2>/dev/null | sed -n 's/^wireless\.\([^.=]*\)=wifi-iface$/\1/p'); do
+			dev="$(uci -q get wireless.$w.device)"
+			[ "$(uci -q get wireless.$w.disabled)" = 1 ] && continue
+			[ -d /sys/class/net/$w ] || continue
+			echo "--- $w (device $dev, mode $(uci -q get wireless.$w.mode))"
+			iw dev "$w" info 2>/dev/null | sed -n '/channel/p;/txpower/p;/ssid/p'
+		done
+	else
+		echo "no iw"
+	fi
+
+	s "clients (station dump, condensed)"
+	if have iw; then
+		for w in $(uci -q show wireless 2>/dev/null | sed -n 's/^wireless\.\([^.=]*\)=wifi-iface$/\1/p'); do
+			[ "$(uci -q get wireless.$w.mode)" = ap ] || continue
+			[ -d /sys/class/net/$w ] || continue
+			out="$(iw dev "$w" station dump 2>/dev/null)" || continue
+			[ -n "$out" ] || continue
+			echo "--- $w"
+			echo "$out" | awk '
+				/^Station / {if (mac) printf "%s sig=%s txbit=%s rxbit=%s txfail=%s txretry=%s exp=%s\n", mac, sig, txb, rxb, txf, txr, exp
+					mac = $2; sig = "-"; txb = "-"; rxb = "-"; txf = "-"; txr = "-"; exp = "-"; next}
+				/inactive time:/ {}
+				/signal:/ {sig = $2}
+				/tx bitrate:/ {txb = $3 " " $4}
+				/rx bitrate:/ {rxb = $3 " " $4}
+				/tx failed:/ {txf = $3}
+				/tx retries:/ {txr = $3}
+				/expected throughput:/ {exp = $3 " " $4}
+				END {if (mac) printf "%s sig=%s txbit=%s rxbit=%s txfail=%s txretry=%s exp=%s\n", mac, sig, txb, rxb, txf, txr, exp}'
+		done
+	fi
+
+	s "AQL (mac80211 airtime queue limit)"
+	aql_show
+
+	s "offload / steering"
+	offload_show
+	if have tc; then
+		echo "--- tc qdisc"
+		tc -s qdisc show 2>/dev/null | sed -n '/qdisc/,$p' | head -40
+	fi
+	echo "sqm enabled: $(uci -q get sqm.@queue[0].enabled 2>/dev/null)"
+
+	s "WAN"
+	for i in wan eth1 eth0; do
+		[ -e /sys/class/net/$i ] || continue
+		echo "$i: speed=$(cat /sys/class/net/$i/speed 2>/dev/null) duplex=$(cat /sys/class/net/$i/duplex 2>/dev/null) carrier=$(cat /sys/class/net/$i/carrier 2>/dev/null)"
+	done
+	[ -e /sys/class/net/wan/statistics/rx_bytes ] && {
+		echo "wan rx_bytes=$(cat /sys/class/net/wan/statistics/rx_bytes) tx_bytes=$(cat /sys/class/net/wan/statistics/tx_bytes)"
+		echo "wan rx_errors=$(cat /sys/class/net/wan/statistics/rx_errors) tx_errors=$(cat /sys/class/net/wan/statistics/tx_errors)"
+		echo "wan rx_dropped=$(cat /sys/class/net/wan/statistics/rx_dropped) tx_dropped=$(cat /sys/class/net/wan/statistics/tx_dropped)"
+	}
+
+	s "bypass / proxy processes"
+	ps w 2>/dev/null | grep -E "sing-box|byedpi|zapret|podkop|nfqws" | grep -v grep || echo "(none running)"
+	if have nft; then
+		echo "tproxy rules: $(nft list ruleset 2>/dev/null | grep -c tproxy)"
+		echo "queue rules : $(nft list ruleset 2>/dev/null | grep -c 'queue')"
+	fi
+
+	s "interrupt distribution"
+	[ -r /proc/interrupts ] && head -1 /proc/interrupts | sed 's/^/        /'
+	[ -r /proc/interrupts ] && grep -E "DP_EXT_IRQ|ath12k|ath11k|ce[0-9]," /proc/interrupts | head -20
+
+	s "kernel log, wifi and errors"
+	dmesg 2>/dev/null | grep -iE "ath12k|ath11k|firmware|cfg80211|timeout|reset|fail" | tail -25
+}
+
+case "${1:-report}" in
+	report)		report ;;
+	aql)
+		case "${2:-}" in
+			"")	aql_show ;;
+			huge)	aql_set $AQ_HUGE ;;
+			def|default) aql_set $AQ_DEF ;;
+			*)	echo "usage: $0 aql [huge|def]" ;;
+		esac ;;
+	offload)
+		case "${2:-}" in
+			"")	offload_show ;;
+			0|1)	offload_set "$2" ;;
+			*)	echo "usage: $0 offload [0|1]" ;;
+		esac ;;
+	*) echo "usage: $0 [report|aql [huge|def]|offload [0|1]]" ;;
+esac

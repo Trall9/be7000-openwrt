@@ -1,65 +1,481 @@
 #!/bin/sh
-# Отчёт для автора сборки: состояние роутера, журналы, Wi-Fi-клиенты, usteer,
-# постмортем паник (pstore) — одним архивом /tmp/be7000-report.tar.gz.
-# Пароли и ключи вырезаются, MAC и публичные IP маскируются.
+# Отчёт для автора сборки BE7000: полный срез роутера одним архивом.
+#   be7000-report                      — собрать /tmp/be7000-report.tar.gz, напечатать путь
+#   be7000-report collect-start        — то же в фоне (для LuCI), статус в $CSTATUS
+#   be7000-report upload [текст]       — собрать, залить, отправить автору, JSON {"url":...}
+#   be7000-report upload-start [текст] — то же в фоне (для LuCI), статус в $STATUS
+# Текст — описание проблемы от пользователя, ложится в note.txt.
+# Команды только читают состояние, ничего не меняют.
+# Секреты вырезаются; UUID, токены в ссылках, публичные IP, MAC маскируются.
+# Адрес доставки: uci be7000.diag.webhook или файл /etc/be7000-diag-webhook.
 D=/tmp/be7000-report
 OUT=/tmp/be7000-report.tar.gz
-rm -rf $D $OUT; mkdir -p $D
+TXT=/tmp/be7000-report.txt
+STATUS=/tmp/be7000-report.upload.json
+CSTATUS=/tmp/be7000-report.collect.json
+NOTE=/tmp/be7000-report.note
 
-c() { f=$1; shift; { echo "# $*"; "$@" 2>&1; echo; } >> $D/$f; }
+# фоновые режимы: fd отвязаны, иначе rpcd ждёт закрытия stdout фона
+# и LuCI падает по таймауту XHR
+case "$1" in
+upload-start)
+	printf '%s' "$2" | head -c 2000 > $NOTE
+	printf '{"state":"running"}\n' > $STATUS
+	( sh "$0" upload-bg > $STATUS.tmp 2>&1; mv $STATUS.tmp $STATUS ) </dev/null >/dev/null 2>&1 &
+	exit 0 ;;
+collect-start)
+	printf '{"state":"running"}\n' > $CSTATUS
+	( sh "$0" >/dev/null 2>&1
+	  printf '{"file":"%s","size":%s}\n' $OUT "$(wc -c < $OUT 2>/dev/null || echo 0)" > $CSTATUS.tmp
+	  mv $CSTATUS.tmp $CSTATUS ) </dev/null >/dev/null 2>&1 &
+	exit 0 ;;
+upload) printf '%s' "$2" | head -c 2000 > $NOTE ;;
+upload-bg) ;;
+*) rm -f $NOTE ;;
+esac
 
-c system.txt cat /etc/openwrt_release
+rm -rf $D $OUT $TXT; mkdir -p $D
+have() { command -v "$1" >/dev/null 2>&1; }
+# у каждой команды предел по времени: зависший драйвер не должен вешать отчёт
+T=20; have timeout || timeout() { shift; "$@"; }
+# c <файл> <команда...>; z <файл> <строка sh>; h <файл> <раздел>
+c() { f=$1; shift; { echo "### $*"; timeout $T "$@" 2>&1; echo; } >> $D/$f; }
+z() { f=$1; shift; { echo "### $*"; timeout $T sh -c "$*" 2>&1; echo; } >> $D/$f; }
+h() { printf '\n===== %s =====\n' "$2" >> $D/$1; }
+# debugfs: читать только статистику, файлы-триггеры не трогать
+DBGSKIP='simulate|reset|radar|trigger|crash|dump|write|pktlog'
+
+# ---------- система ----------
+h system.txt SISTEMA
+c system.txt cat /etc/openwrt_release /etc/os-release
 c system.txt uname -a
-c system.txt uptime
+c system.txt cat /proc/version /proc/cmdline
+z system.txt 'date; date -u; cat /proc/uptime; uptime'
+c system.txt cat /proc/cpuinfo
+z system.txt 'cat /etc/board.json; cat /tmp/sysinfo/*; ubus call system board; ubus call system info'
+c system.txt cat /proc/meminfo
 c system.txt free
-c system.txt df -h
-c system.txt cat /proc/cmdline
-c system.txt sh -c 'cat /sys/class/thermal/thermal_zone*/temp'
-c system.txt sh -c 'apk list -I 2>/dev/null || opkg list-installed'
-c log.txt logread
-c dmesg.txt dmesg
-c usb.txt sh -c 'ls -l /sys/bus/usb/devices/; cat /sys/kernel/debug/usb/devices 2>/dev/null'
-c usb.txt block info
-c usb.txt cat /proc/mounts
-c network.txt ip -br addr
-c network.txt ip route
-c network.txt ip -6 route
-c network.txt ubus call network.interface dump
-c wifi.txt iwinfo
-for i in $(iwinfo 2>/dev/null | awk '/ESSID/ { print $1 }'); do c wifi.txt iwinfo $i assoclist; done
-c wifi.txt ubus call usteer local_info
-c wifi.txt ubus call usteer connected_clients
-c wifi.txt ubus call usteer get_config
-# конфиги: только нужные, без секретов (см. фильтр ниже)
-for f in network wireless dhcp firewall system fstab usteer; do
-	[ -f /etc/config/$f ] && c config.txt cat /etc/config/$f
-done
+z system.txt 'sort -k3 -n -r /proc/slabinfo | head -40'
+z system.txt 'for f in /proc/pressure/*; do echo "$f: $(cat $f | tr "\n" " ")"; done'
+c system.txt cat /proc/loadavg
+z system.txt 'for z in /sys/class/thermal/thermal_zone*; do echo "$z $(cat $z/type) $(cat $z/temp)"; done; /usr/bin/be7000-temps'
+z system.txt 'for p in /sys/devices/system/cpu/cpufreq/policy*; do echo "$p cur=$(cat $p/scaling_cur_freq) min=$(cat $p/scaling_min_freq) max=$(cat $p/scaling_max_freq) gov=$(cat $p/scaling_governor)"; cat $p/stats/time_in_state; done'
+z system.txt 'grep -r . /sys/class/regulator/*/name /sys/class/regulator/*/microvolts'
+c system.txt ps w
+z system.txt 'top -b -n1 | head -40'
+c system.txt cat /proc/interrupts
+c system.txt cat /proc/softirqs
+z system.txt 'for i in /proc/irq/*/smp_affinity_list; do echo "$i $(cat $i)"; done'
+z system.txt 'sysctl -a 2>/dev/null | grep -v random'
+z system.txt 'echo "tainted: $(cat /proc/sys/kernel/tainted)"; cat /proc/swaps; cat /sys/block/zram*/mm_stat'
+z system.txt 'cat /etc/crontabs/*'
+
+# ---------- пакеты и компоненты прошивки ----------
+h packages.txt PAKETY
+z packages.txt 'apk list -I 2>/dev/null || opkg list-installed'
+z packages.txt 'cat /etc/apk/world'
+z packages.txt 'cat /etc/apk/repositories /etc/apk/repositories.d/*; cat /etc/opkg/*.conf'
+{ echo "### отличия от образа: + поставлено, - удалено, ~ другая версия"
+  for f in /rom/lib/apk/db/installed /lib/apk/db/installed; do
+	awk '/^P:/{p=substr($0,3)} /^V:/{print p, substr($0,3)}' $f 2>/dev/null | sort
+	echo "@@"
+  done | awk '/^@@/{n++; next} n==0{r[$1]=$2; next} {s[$1]=1; if (!($1 in r)) print "+ " $0; else if (r[$1] != $2) print "~ " $1 " " r[$1] " -> " $2}
+	END {for (k in r) if (!(k in s)) print "- " k " " r[k]}'
+  echo; } >> $D/packages.txt
+z packages.txt 'find /overlay/upper -xdev -type f 2>/dev/null | grep -vE "^/overlay/upper/(tmp|var)/|/etc/(shadow|passwd)|/lib/apk/db/" | head -1000'
+# файлы, которые в отчёт не берутся никогда: хэши паролей, ключи, учётки сервисов
+SECRETF='/(shadow|gshadow|passwd|group)([.-][0-9a-z]*)?$|smbpasswd|htpasswd|passdb|/radius/|secrets?([.-]|$)|/\.ssh/|authorized_keys|id_(rsa|dsa|ecdsa|ed25519)|cookie|token|credential|/Indexers/|\.(key|pem|crt|der|p12|pfx|jks|tdb|ldb|kdbx|sqlite|db)$'
+# содержимое изменённых файлов (кроме /etc/config — он в config.txt)
+{ echo "### содержимое изменённых файлов overlay (текстовые, до 100 КБ)"
+  find /overlay/upper -xdev -type f -size -100k 2>/dev/null |
+	grep -vE "^/overlay/upper/(tmp|var|etc/config|etc/dropbear|etc/ssl|root/\.ssh|lib/apk|usr/lib/opkg|etc/luci-uploads)/|\.(ipk|apk|gz|bin)$" | grep -vE "$SECRETF" | head -300 |
+	while read -r f; do
+		n=$(head -c 2000 "$f" | wc -c); t=$(head -c 2000 "$f" | tr -d '\000' | wc -c)
+		[ "$n" = "$t" ] || continue
+		echo "##### ${f#/overlay/upper}"; head -c 30000 "$f"; echo
+	done; } > $D/overlay.txt 2>&1
+z packages.txt 'ls -la /usr/bin/be7000-* /usr/sbin/be7000-* /usr/libexec/be7000-* /etc/init.d/be7000*; md5sum /usr/bin/be7000-* /usr/sbin/be7000-* /usr/libexec/be7000-*'
+z packages.txt 'ls -l /etc/uci-defaults/; echo "(пусто = все отработали)"'
+z packages.txt 'ls -la /etc/be7000*; cat /etc/be7000-rc-state'
+z packages.txt 'for b in sing-box xray mihomo tailscale curl; do command -v $b >/dev/null && echo "$b: $($b version 2>/dev/null | head -1)"; done; dnsmasq -v | head -1; hostapd -v 2>&1 | head -1; nft -v'
+z packages.txt 'ls -l /tmp/be7000-update; cat /tmp/be7000-update/latest.json'
+
+# ---------- загрузка, NAND, загрузчик ----------
+h boot.txt ZAGRUZKA
+c boot.txt cat /proc/mtd /proc/partitions
+z boot.txt 'ubinfo -a; ls -l /dev/ubi*'
+c boot.txt cat /etc/config/ubootenv
+c boot.txt fw_printenv
+# сырое окружение из раздела мимо CRC fw_printenv: что реально видит загрузчик
+z boot.txt 'for m in $(grep appsblenv /proc/mtd | cut -d: -f1); do echo "--- /dev/$m"; dd if=/dev/$m bs=1k count=64 2>/dev/null | tr "\000" "\n" | grep -aE "^[a-z_0-9]+=" | head -80; done'
+z boot.txt 'cat /sys/firmware/devicetree/base/model; echo; tr "\000" " " < /sys/firmware/devicetree/base/compatible; echo'
 mkdir -p $D/pstore
 grep -qs " /sys/fs/pstore " /proc/mounts || mount -t pstore pstore /sys/fs/pstore 2>/dev/null
 cp /sys/fs/pstore/* $D/pstore/ 2>/dev/null
 for p in $(ls -d /mnt/*/logs/pstore-* 2>/dev/null | tail -3); do cp -r $p $D/pstore/ 2>/dev/null; done
-LOG=$(ls /mnt/*/logs/router-prev.log 2>/dev/null | head -1)
-[ -n "$LOG" ] && tail -n 3000 "$LOG" > $D/log-prev-boot.txt
+z boot.txt 'ls -la /sys/fs/pstore; for f in /sys/fs/pstore/*; do echo "--- $f"; tail -n 150 $f; done'
+z boot.txt 'ls -la /mnt/*/logs | head -40'
 
-# секреты: значения ключей/паролей; MAC: оставляем последние 2 байта (различать устройства);
-# IPv4 кроме частных/служебных и глобальные IPv6 — маска
+# ---------- журналы ----------
+h log.txt ZHURNALY
+c log.txt logread
+LOG=$(ls /mnt/*/logs/router-prev.log 2>/dev/null | head -1)
+[ -n "$LOG" ] && tail -n 5000 "$LOG" > $D/log-prev-boot.txt
+LOG=$(ls /mnt/*/logs/router-current.log 2>/dev/null | head -1)
+[ -n "$LOG" ] && tail -n 3000 "$LOG" > $D/log-disk.txt
+h dmesg.txt DMESG
+c dmesg.txt dmesg
+
+# ---------- службы ----------
+h services.txt SLUZHBY
+z services.txt 'for s in /etc/init.d/*; do n=${s##*/}; e=off; $s enabled 2>/dev/null && e=on; r=; $s running >/dev/null 2>&1 && r=run; printf "%-28s %-4s %s\n" $n $e $r; done'
+z services.txt 'ubus call service list'
+z services.txt 'logread | grep -E "crash loop|respawn|Segmentation|segfault|exited with code|Out of memory" | tail -100'
+
+# ---------- Wi-Fi ----------
+h wifi.txt WIFI
+c wifi.txt iwinfo
+z wifi.txt 'iw dev; iw reg get'
+c wifi.txt iw phy
+z wifi.txt 'ubus call network.wireless status'
+z wifi.txt 'for d in $(iw dev | awk "/Interface/{print \$2}"); do echo "--- $d"; iw dev $d info; iw dev $d station dump; iw dev $d survey dump; done'
+z wifi.txt 'for i in $(ubus list "hostapd.*"); do echo "--- $i"; ubus call $i get_status; ubus call $i get_clients; done'
+z wifi.txt 'for f in /var/run/hostapd-*.conf /var/run/wpa_supplicant-*.conf; do echo "--- $f"; cat $f; done'
+z wifi.txt 'for p in /sys/kernel/debug/ieee80211/phy*; do echo "--- $p"; for f in aql_txq_limit aql_threshold aql_enable airtime_flags hwflags queues; do [ -e $p/$f ] && echo "$f: $(cat $p/$f | tr "\n" " ")"; done; grep -r . $p/statistics; done'
+z wifi.txt "for f in /sys/kernel/debug/ieee80211/phy*/ath1*/* /sys/kernel/debug/ieee80211/phy*/netdev:*/stations/*/*; do [ -f \"\$f\" ] || continue; echo \"\$f\" | grep -qE '$DBGSKIP' && continue; echo \"\$f: \$(timeout 3 head -c 600 \$f 2>/dev/null | tr '\n' ' ')\"; done | head -1500"
+z wifi.txt 'grep -r . /sys/module/ath12k/parameters /sys/module/ath11k/parameters /sys/module/mac80211/parameters /sys/module/cfg80211/parameters'
+z wifi.txt 'ls -lR /lib/firmware/ath12k /lib/firmware/ath11k; find /lib/firmware/ath12k /lib/firmware/ath11k -type f | xargs md5sum'
+z wifi.txt 'cat /etc/modules.conf; grep -l ath1 /etc/modules.d/* | xargs cat'
+z wifi.txt '/etc/init.d/be7000-5g-split status; /etc/init.d/be7000-5g-split mode; /etc/init.d/be7000-rf-hog enabled && echo rf-hog on'
+z wifi.txt 'ubus call usteer local_info; ubus call usteer remote_info; ubus call usteer connected_clients; ubus call usteer get_config'
+z wifi.txt 'for i in $(iwinfo | awk "/ESSID/{print \$1}"); do echo "--- $i"; iwinfo $i info; iwinfo $i assoclist; iwinfo $i txpowerlist; iwinfo $i freqlist; done'
+z wifi.txt 'cat /proc/net/wireless'
+
+# ---------- сеть ----------
+h network.txt SET
+z network.txt 'ip -d -s link'
+z network.txt 'ip addr'
+z network.txt 'ip route show table all; echo; ip -6 route show table all'
+z network.txt 'ip rule; echo; ip -6 rule'
+z network.txt 'ip neigh; ip -6 neigh'
+z network.txt 'ubus call network.interface dump'
+z network.txt 'ubus call network.device status'
+z network.txt 'for i in $(ls /sys/class/net); do echo "--- $i"; ethtool $i; ethtool -k $i | grep -v fixed; ethtool -S $i; ethtool --show-eee $i; done 2>/dev/null'
+z network.txt 'for q in /sys/class/net/*/queues/*/[rx]ps_cpus; do echo "$q $(cat $q)"; done'
+z network.txt 'cat /proc/net/dev /proc/net/softnet_stat'
+z network.txt 'netstat -lntup'
+z network.txt 'cat /proc/sys/net/netfilter/nf_conntrack_count /proc/sys/net/netfilter/nf_conntrack_max /sys/module/nf_conntrack/parameters/hashsize; head -6 /proc/net/stat/nf_conntrack'
+z network.txt 'echo "OFFLOAD: $(grep -c OFFLOAD /proc/net/nf_conntrack)  HW_OFFLOAD: $(grep -c HW_OFFLOAD /proc/net/nf_conntrack)"; awk "{print \$1, \$3}" /proc/net/nf_conntrack | sort | uniq -c | sort -rn | head'
+z network.txt 'tc -s qdisc show; tc -s class show; tc filter show | head -60'
+z network.txt 'cat /tmp/dhcp.leases /tmp/hosts/*; ubus call dhcp ipv6leases'
+z network.txt 'cat /tmp/resolv.conf* /etc/resolv.conf; ls -l /tmp/dnsmasq.d /tmp/dnsmasq.cfg*.d; cat /var/etc/dnsmasq.conf*'
+z network.txt "for f in /sys/kernel/debug/ppe*/* /sys/kernel/debug/qcom_ppe/*; do [ -f \"\$f\" ] || continue; echo \"\$f\" | grep -qE '$DBGSKIP' && continue; echo \"\$f: \$(timeout 3 head -c 300 \$f | tr '\n' ' ')\"; done | head -80; ls /sys/kernel/debug/"
+
+# ---------- проверки связи (ничего не меняют) ----------
+h connect.txt SVYAZ
+z connect.txt 'for a in 1.1.1.1 8.8.8.8 77.88.8.8; do ping -c 3 -W 2 $a 2>&1 | tail -2; done; ping -6 -c 3 -W 2 2606:4700:4700::1111 2>&1 | tail -2'
+z connect.txt 'for d in openwrt.org google.com youtube.com rutracker.org instagram.com x.com chatgpt.com; do echo "--- $d"; nslookup $d 127.0.0.1 2>&1 | grep -A3 "^Name" | head -4; done'
+z connect.txt 'for s in 1.1.1.1 77.88.8.8; do echo "--- youtube.com через $s"; nslookup youtube.com $s 2>&1 | grep -A2 "^Name" | head -3; done'
+if have curl; then
+	z connect.txt 'for u in https://www.google.com https://www.youtube.com https://ya.ru https://rutracker.org https://github.com https://downloads.openwrt.org; do printf "%-32s " $u; curl -s -o /dev/null --max-time 8 -w "%{http_code} dns=%{time_namelookup} conn=%{time_connect} tls=%{time_appconnect} all=%{time_total} ip=%{remote_ip}\n" $u || echo fail; done'
+else
+	z connect.txt 'for u in https://www.google.com https://www.youtube.com https://ya.ru https://rutracker.org https://github.com https://downloads.openwrt.org; do printf "%-32s " $u; uclient-fetch -q -T 8 -O /dev/null $u && echo ok || echo fail; done'
+fi
+z connect.txt 'traceroute -n -w 1 -q 1 -m 8 1.1.1.1'
+
+# ---------- фаервол и разгрузка ----------
+h firewall.txt FAERVOL
+z firewall.txt 'nft list ruleset | head -c 1500000'
+z firewall.txt 'iptables-save; ip6tables-save'
+
+# ---------- VPN, прокси, обход блокировок, DNS ----------
+h proxy.txt PROKSI
+c proxy.txt lsmod
+z proxy.txt 'for m in nft_tproxy nf_tproxy_ipv4 nft_socket xt_TPROXY tun wireguard amneziawg nft_fib_inet nft_flow_offload nf_flow_table nft_queue nfnetlink_queue; do printf "%-20s %s\n" $m "$(grep -q "^$m " /proc/modules && echo yes || echo NO)"; done'
+z proxy.txt 'wg show; awg show'
+z proxy.txt 'ps w | grep -E "sing-box|xray|mihomo|clash|podkop|netshift|tachyon|forkop|zapret|nfqws|byedpi|ciadpi|youtubeUnblock|https-dns-proxy|stubby|dnscrypt|tailscale|openvpn|amnezia" | grep -v grep'
+z proxy.txt 'for d in /etc/sing-box /etc/xray /etc/mihomo /etc/openclash /etc/podkop /etc/netshift /etc/tachyon /etc/forkop /etc/passwall /etc/passwall2 /etc/homeproxy /var/etc /tmp/sing-box /tmp/podkop /tmp/netshift /tmp/tachyon /tmp/forkop /opt/zapret/config; do [ -e "$d" ] || continue; echo "--- $d"; find $d -maxdepth 2 -type f -size -300k | grep -vE "\.(db|dat|srs|mmdb|gz|bin|so|lst)$" | while read -r f; do echo "##### $f"; head -c 60000 "$f"; echo; done; done'
+z proxy.txt 'command -v podkop >/dev/null && podkop global_check | head -80'
+z proxy.txt 'logread | grep -iE "podkop|netshift|tachyon|forkop|sing-box|xray|mihomo|https-dns-proxy|zapret|byedpi|youtubeUnblock|pbr" | tail -n 400'
+
+# ---------- приложения на диске (/opt, Entware и т.п.) ----------
+h opt.txt OPT
+OPTS=$(for d in /opt /mnt/*/opt; do [ -d "$d" ] && readlink -f "$d"; done | sort -u)
+for d in $OPTS; do
+	z opt.txt "ls -la $d; ls $d/apps $d/etc 2>/dev/null; du -sh $d/* 2>/dev/null"
+	{ echo "### конфиги $d"
+	  ( cd $d && find . -maxdepth 5 -type f -size -200k 2>/dev/null ) |
+		grep -E "\.(conf|json|yaml|yml|ini|cfg|toml)$|/config$|/etc/[^/]+$" |
+		grep -vE "/(BT_backup|cache|Cache|tmp|share|lib|include|man|Definitions|data|node_modules)/|broken|backup|\.bak|\.old|\.deps\.json|runtimeconfig|staticwebassets" |
+		grep -vE "$SECRETF" | head -100 |
+		while read -r f; do f=$d/${f#./}; echo "##### $f"; head -c 40000 "$f"; echo; done
+	  echo "### журналы $d"
+	  find $d -maxdepth 6 -type f -name "*.log" 2>/dev/null | head -30 |
+		while read -r f; do echo "##### $f (хвост)"; tail -n 150 "$f"; echo; done; } >> $D/opt.txt 2>&1
+done
+# предел на раздел, чтобы архив не раздувало
+[ -f $D/opt.txt ] && { head -c 600000 $D/opt.txt > $D/opt.t; mv $D/opt.t $D/opt.txt; }
+[ -n "$OPTS" ] && z opt.txt 'cat /opt/etc/init.d/S* 2>/dev/null | head -c 50000; ls -la /opt/etc/init.d 2>/dev/null'
+
+# ---------- накопители, USB ----------
+h storage.txt HRANILISHCHE
+c storage.txt block info
+c storage.txt cat /proc/mounts
+z storage.txt 'df -h; echo; du -sh /overlay/upper/* | sort -h | tail -20'
+z storage.txt 'lsusb; lsusb -t; cat /sys/kernel/debug/usb/devices'
+z storage.txt 'for d in /sys/block/sd* /sys/block/nvme* /sys/block/mmc*; do [ -e $d ] && echo "$d $(cat $d/size) $(cat $d/device/model) $(cat $d/queue/scheduler)"; done'
+z storage.txt 'dmesg | grep -iE "usb|uas|scsi|sd[a-z]|nvme|ext4|f2fs|ntfs|vfat|exfat|I/O error" | tail -n 300'
+z storage.txt 'ls -l /mnt/'
+
+# ---------- конфиги (все, без секретов) ----------
+h config.txt KONFIGI
+for f in /etc/config/* /etc/rc.local /etc/sysctl.conf /etc/sysctl.d/* /etc/firewall.user /etc/dnsmasq.conf /etc/dnsmasq.d/* /etc/hotplug.d/*/*; do
+	[ -f "$f" ] && c config.txt cat "$f"
+done
+
+# ---------- автоматические проверки ----------
+h checks.txt PROVERKI
+chk() { printf '%-34s %s\n' "$1" "$2" >> $D/checks.txt; }
+bad() { chk "$1" "FAIL: $2"; }
+ok() { chk "$1" "ok: $2"; }
+warn() { chk "$1" "WARN: $2"; }
+
+chk release "$(sed -n "s/^DISTRIB_DESCRIPTION='\(.*\)'/\1/p" /etc/openwrt_release)"
+chk kernel "$(uname -r)"
+chk uptime "$(cut -d. -f1 /proc/uptime)s"
+# с какого момента журнал: покрывает ли он время сбоя
+L0=$(logread | head -1 | cut -c1-24)
+chk log_since "${L0:-пусто} (буфер $(uci -q get system.@system[0].log_size || echo 64) КБ; загрузка $(date -d @$(( $(date +%s) - $(cut -d. -f1 /proc/uptime) )) '+%a %b %e %H:%M:%S %Y' 2>/dev/null))"
+chk load "$(cut -d' ' -f1-3 /proc/loadavg)"
+
+MA=$(awk '/MemAvailable/{print int($2/1024)}' /proc/meminfo)
+[ "${MA:-0}" -lt 60 ] && bad mem_available "${MA} MB" || ok mem_available "${MA} MB"
+OV=$(df /overlay 2>/dev/null | awk 'NR==2{sub("%","",$5); print $5}')
+if [ "${OV:-0}" -ge 95 ]; then bad overlay "занято ${OV}%"; elif [ "${OV:-0}" -ge 85 ]; then warn overlay "занято ${OV}%"; else ok overlay "занято ${OV}%"; fi
+TM=$(df /tmp 2>/dev/null | awk 'NR==2{sub("%","",$5); print $5}')
+[ "${TM:-0}" -ge 90 ] && bad tmp "занято ${TM}%" || ok tmp "занято ${TM}%"
+[ "$(date +%Y)" -lt 2025 ] && bad time "часы не синхронизированы: $(date)" || ok time "$(date)"
+T0=$(cat /sys/class/thermal/thermal_zone0/temp 2>/dev/null)
+[ -n "$T0" ] && { [ "$T0" -gt 95000 ] && bad thermal "$T0 (перегрев)" || ok thermal "$T0"; }
+
+# загрузчик: заводское окружение = не загрузится после следующей перезагрузки
+ENVS=$(uci -q get ubootenv.@ubootenv[0].envsize)
+[ -n "$ENVS" ] && { [ "$ENVS" = "0x40000" ] && ok uboot_envsize "$ENVS" || warn uboot_envsize "$ENVS (у QWRT-загрузчика 0x40000)"; }
+BC=$(fw_printenv -n bootcmd 2>/dev/null)
+case "$BC" in
+	*distro_bootcmd*) bad uboot_bootcmd "заводское окружение ($BC): после перезагрузки не загрузится" ;;
+	"") warn uboot_bootcmd "не читается" ;;
+	*) ok uboot_bootcmd "$BC" ;;
+esac
+LA=$(fw_printenv -n loadaddr 2>/dev/null)
+[ "$LA" = "0x0" ] && bad uboot_loadaddr "0x0" || chk uboot_loadaddr "${LA:-нет}"
+chk uboot_bootdelay "$(fw_printenv -n bootdelay 2>/dev/null)"
+
+# сбои
+C=$(ls /sys/fs/pstore/ 2>/dev/null | wc -l)
+[ "$C" -gt 0 ] && bad pstore "$C файлов: прошлая перезагрузка была паникой ядра" || ok pstore "пусто"
+# при загрузке pstore переносится на диск — смотреть и сохранённые копии
+P=$(for p in $(ls -d /mnt/*/logs/pstore-* 2>/dev/null | tail -3); do grep -qas "Kernel panic" $p/* && echo "${p##*pstore-}: $(grep -ahs "Kernel panic" $p/* | head -1 | sed 's/^.*Kernel panic - //' | cut -c1-60)"; done | tr '\n' ';')
+[ -n "$P" ] && warn pstore_saved "паники в сохранённых: $P" || ok pstore_saved "паник в последних 3 нет"
+# без -i: иначе ловит oops=panic в cmdline и mtdoops/ramoops
+dmesg | grep -qE "Call trace:|Kernel panic|general protection|watchdog bite|BUG:|Internal error: Oops|Oops:" && bad dmesg "есть oops/BUG" || ok dmesg "без oops"
+dmesg | grep -qE "BUG: KFENCE|refcount_t:|use-after-free|slab-out-of-bounds" && bad memory_debug "KFENCE/refcount в dmesg"
+dmesg | grep -qiE "Out of memory|oom-kill" && bad oom "срабатывал OOM-killer"
+# «failed to find the peer»/«flush transmit queue» — штатный шум при отключении клиента
+N=$(dmesg | grep -ciE "ath1[12]k.*(firmware crash|crashed|assert|fatal|recovery|mhi.*(error|fail)|qmi.*fail)")
+[ "$N" -gt 0 ] && bad wifi_fw "$N строк сбоя прошивки Wi-Fi" || ok wifi_fw "без сбоев"
+N=$(logread | grep "crash loop" | sed 's/.*Instance //' | cut -d' ' -f1 | sort -u | tr '\n' ' ')
+[ -n "$N" ] && bad procd "службы в цикле падений: $N"
+N=$(logread | grep -ciE "kmodloader.*fail|failed to load")
+[ "$N" -gt 0 ] && warn kmod "$N ошибок загрузки модулей"
+dmesg | grep -qiE "I/O error|EXT4-fs error|device descriptor read|error -71" && warn storage "ошибки накопителя/USB в dmesg" || ok storage "без ошибок"
+
+# Wi-Fi
+for m in ath12k ath11k mac80211; do
+	grep -q "^$m " /proc/modules && ok "module_$m" "загружен" || bad "module_$m" "не загружен"
+done
+for p in /sys/kernel/debug/ieee80211/phy*/ath12k/board_id; do
+	[ -e "$p" ] && chk "board_id $(echo $p | cut -d/ -f6)" "$(cat $p)"
+done
+N=$(iw dev 2>/dev/null | grep -c "type AP")
+[ "$N" -eq 0 ] && bad wifi_ap "ни одной точки доступа не поднято" || ok wifi_ap "$N"
+for d in $(iw dev 2>/dev/null | awk '/Interface/{print $2}'); do
+	chk "iface $d" "$(iw dev $d info | grep -E 'ssid|type|channel|txpower' | tr -s ' \t\n' ' ')"
+	iw dev $d station dump 2>/dev/null | awk '
+		/^Station/ {if (st != "") print st, tx, rx, sig; st = $2; tx = 0; rx = 0; sig = 0}
+		/tx bitrate/ {tx = $3} /rx bitrate/ {rx = $3} /^[[:space:]]signal:/ {sig = $2}
+		END {if (st != "") print st, tx, rx, sig}' |
+	while read -r st tx rx sig; do
+		# скорость последнего кадра: в простое скачет, поэтому без вердикта
+		chk "rate $st" "TX ${tx} / RX ${rx} Mbit, сигнал $sig"
+	done
+done
+for p in /sys/kernel/debug/ieee80211/phy*/aql_txq_limit; do
+	[ -e "$p" ] || continue
+	A=$(awk 'NR==2{print $2" "$3}' "$p")
+	[ "$A" = "5000 12000" ] && ok "aql $(echo $p | cut -d/ -f6)" "$A" || warn "aql $(echo $p | cut -d/ -f6)" "$A (штатно 5000 12000)"
+done
+
+# сеть
+WS=$(ubus call network.interface.wan status 2>/dev/null)
+[ "$(echo "$WS" | jsonfilter -e '@.up' 2>/dev/null)" = true ] && ok wan "up $(echo "$WS" | jsonfilter -e '@.proto')" || bad wan "не поднят"
+ip route | grep -q "^default" && ok default_route "есть" || bad default_route "нет"
+ip -6 route | grep -q "^default" && ok default_route6 "есть" || warn default_route6 "нет IPv6"
+ping -c 2 -W 2 1.1.1.1 >/dev/null 2>&1 && ok ping_1.1.1.1 "отвечает" || bad ping_1.1.1.1 "не отвечает"
+nslookup openwrt.org 127.0.0.1 >/dev/null 2>&1 && ok dns_local "резолвит" || bad dns_local "dnsmasq не резолвит"
+for i in /sys/class/net/*; do
+	n=${i##*/}; [ "$n" = lo ] && continue
+	re=$(cat $i/statistics/rx_errors); te=$(cat $i/statistics/tx_errors); rc=$(cat $i/statistics/rx_crc_errors 2>/dev/null)
+	{ [ "${re:-0}" -gt 100 ] || [ "${te:-0}" -gt 100 ] || [ "${rc:-0}" -gt 0 ]; } && warn "errors $n" "rx=$re tx=$te crc=${rc:-0}"
+	s=$(cat $i/speed 2>/dev/null)
+	[ "${s:-0}" -gt 0 ] 2>/dev/null && chk "link $n" "${s} Mbit $(cat $i/duplex 2>/dev/null)"
+done
+FO=$(uci -q get firewall.@defaults[0].flow_offloading); FH=$(uci -q get firewall.@defaults[0].flow_offloading_hw)
+chk offload_cfg "sw=${FO:-0} hw=${FH:-0}"
+[ "${FO:-0}" = 1 ] && { nft list flowtables 2>/dev/null | grep -q flowtable && ok offload "flowtable есть" || bad offload "включено, но flowtable нет"; }
+nft list table inet fw4 >/dev/null 2>&1 && ok fw4 "правила загружены" || bad fw4 "таблицы fw4 нет"
+CM=$(cat /proc/sys/net/netfilter/nf_conntrack_max 2>/dev/null); CC=$(cat /proc/sys/net/netfilter/nf_conntrack_count 2>/dev/null)
+[ -n "$CM" ] && { [ "${CC:-0}" -gt $((CM*8/10)) ] && bad conntrack "$CC из $CM" || ok conntrack "$CC из $CM"; }
+
+# прокси: без tproxy/socket/tun правила прокси не встают — сайты не открываются
+PX=""; for s in podkop netshift tachyon forkop sing-box xray mihomo passwall passwall2 homeproxy openclash; do
+	[ -x /etc/init.d/$s ] && /etc/init.d/$s enabled 2>/dev/null && PX="$PX $s"
+done
+if [ -n "$PX" ]; then
+	chk proxy "включены:$PX"
+	for m in nft_tproxy tun; do
+		grep -q "^$m " /proc/modules && ok "kmod_$m" "загружен" || bad "kmod_$m" "не загружен: прокси не заработает"
+	done
+	[ "$(echo $PX | wc -w)" -gt 1 ] && warn proxy_many "включено несколько прокси сразу:$PX"
+	[ -x /etc/init.d/https-dns-proxy ] && /etc/init.d/https-dns-proxy enabled && warn dns "https-dns-proxy вместе с прокси: DNS может идти мимо прокси"
+fi
+
+# службы: включена, процесс procd завершился с ошибкой
+# (без экземпляров = выключена в своём конфиге; exit_code 0 = разовая служба)
+for s in /etc/init.d/*; do
+	grep -q "procd_open_instance" $s 2>/dev/null || continue
+	$s enabled 2>/dev/null || continue
+	n=${s##*/}; J=$(ubus call service list "{\"name\":\"$n\"}" 2>/dev/null)
+	echo "$J" | grep -q '"running": false' || continue
+	E=$(echo "$J" | jsonfilter -e '@[*].instances[*].exit_code' 2>/dev/null | grep -v '^0$' | head -1)
+	[ -n "$E" ] && warn "svc_$n" "включена, но завершилась с кодом $E"
+done
+
+printf '### ИТОГО FAIL: %s  WARN: %s\n' "$(grep -v '^###' $D/checks.txt | grep -c 'FAIL:')" "$(grep -v '^###' $D/checks.txt | grep -c 'WARN:')" >> $D/checks.txt
+
+# ---------- описание от пользователя ----------
+[ -s $NOTE ] && { echo "Описание проблемы от пользователя:"; cat $NOTE; echo; } > $D/note.txt
+
+# ---------- обезличивание ----------
+# секреты: значения ключей/паролей/UUID/ссылок подписок; ссылки прокси (vless:// …)
+# без userinfo; у ссылок с неизвестных хостов — без пути (там токены подписок);
+# UUID — последние 4 знака (сверять fstab с block info); MAC — последние 2 байта;
+# публичные IPv4 и IPv6 — маска
 find $D -type f | while read -r f; do
-	# uci: значение секрета целиком (пароль с пробелами); ссылки прокси: всё до @ (uuid/пароль)
 	sed -i -E \
-		-e "s/^([[:space:]]*(option|list)[[:space:]]+[a-z0-9_]*(key|password|passwd|psk|secret|token|passphrase)[a-z0-9_]*[[:space:]]+).*/\1'***'/I" \
+		-e "s/^([[:space:]]*(option|list)[[:space:]]+[a-z0-9_]*(key|password|passwd|psk|secret|token|passphrase|uuid|short_id|subscription|url|link)[a-z0-9_]*[[:space:]]+).*/\1'***'/I" \
 		-e 's#([a-z0-9+]+://)[^@/[:space:]]+@#\1***@#Ig' \
-		-e "s/((key|password|passwd|psk|sae_password|private_key|preshared_key|secret|token|auth_secret|wpa_passphrase|username)['\" ]*[ =:]+['\"]?)[^'\" ,}]+/\1***/Ig" \
+		-e "s/((cookie|authorization)[a-z0-9_-]*['\" ]*[=:]).*/\1 ***/I" \
+		-e "s/([a-z0-9_\\]*(password|passwd|secret|token|cookie|session_?(id|key|token)|sessid|instanceid|apikey|api_key|cf_clearance)[a-z0-9_\\]*['\" ]*[=:]+[ '\"]*)[^'\" ,}]+/\1***/Ig" \
+		-e "s/((key|password|passwd|psk|sae_password|private_key|preshared_key|secret|token|auth_secret|wpa_passphrase|username|uuid|short_id|public_key|obfs-password|auth_str)['\" ]*[ =:]+['\"]?)[^'\" ,}]+/\1***/Ig" \
+		-e 's/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{8}([0-9a-fA-F]{4})/xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxx\1/g' \
 		-e 's/([0-9A-Fa-f]{2}:){4}([0-9A-Fa-f]{2}:[0-9A-Fa-f]{2})/xx:xx:xx:xx:\2/g' \
 		-e 's/(^|[^0-9a-fA-F:])([23][0-9a-fA-F]{3}):[0-9a-fA-F]{1,4}:[0-9a-fA-F]{1,4}/\1\2:xxxx:xxxx/g' "$f" 2>/dev/null
-	awk '{ o = ""
+	awk -v q="'" '
+	BEGIN { re = "[a-z0-9+]+://[^ \t" q "\"<>,}]+" }
+	function url(u,   p, rest, host) {
+		p = index(u, "://"); rest = substr(u, p + 3)
+		host = rest; sub(/[\/?#].*/, "", host)
+		if (u ~ /^https?:/ && host ~ /(^|\.)(openwrt\.org|github\.com|githubusercontent\.com|github\.io|x0\.at|temp\.sh|termbin\.com|workers\.dev|google\.com|youtube\.com|ya\.ru|rutracker\.org|immortalwrt\.org)(:[0-9]+)?$/) return u
+		if (length(rest) == length(host)) return u
+		return substr(u, 1, p + 2) host "/***"
+	}
+	{	o = ""
+		while (match($0, re)) {
+			o = o substr($0, 1, RSTART - 1) url(substr($0, RSTART, RLENGTH)); $0 = substr($0, RSTART + RLENGTH)
+		}
+		$0 = o $0; o = ""
 		while (match($0, /[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+/)) {
 			ip = substr($0, RSTART, RLENGTH); split(ip, a, ".")
 			if (!(a[1] == 10 || a[1] == 127 || a[1] == 0 || a[1] >= 224 || (a[1] == 192 && a[2] == 168) ||
 			      (a[1] == 172 && a[2] >= 16 && a[2] <= 31) || (a[1] == 100 && a[2] >= 64 && a[2] <= 127) ||
-			      (a[1] == 169 && a[2] == 254))) ip = "x.x.x.x"
+			      (a[1] == 169 && a[2] == 254) || (a[1] == 198 && (a[2] == 18 || a[2] == 19)) ||
+			      ip == "1.1.1.1" || ip == "8.8.8.8" || ip == "77.88.8.8")) ip = "x.x.x.x"
 			o = o substr($0, 1, RSTART - 1) ip; $0 = substr($0, RSTART + RLENGTH)
 		}
 		print o $0 }' "$f" > "$f.m" && mv "$f.m" "$f"
 done
-tar -czf $OUT -C /tmp be7000-report && rm -rf $D
-echo $OUT
+
+# оглавление
+{ echo "BE7000 report $(date -u +%Y-%m-%dT%H:%MZ)"; echo
+  echo "Начинать с checks.txt (FAIL/WARN) и note.txt. Файлы:"
+  for f in $D/*.txt; do printf '  %-20s %s строк\n' "${f##*/}" "$(wc -l < $f)"; done; } > $D/00-README.txt
+
+tar -czf $OUT -C /tmp be7000-report
+
+# ---------- отправка ----------
+# Архив — на публичный файлообменник, ссылка — на адрес доставки
+# (Cloudflare Worker → Telegram автора; токены живут только в воркере).
+# Без curl — uclient-fetch с самодельным multipart: он теряет тело больше ~64 КБ,
+# поэтому так уходят только маленькие архивы.
+UA="be7000-report/2.0 (OpenWrt)"
+post_file() { # <url> [поле=значение]... → ответ сервиса
+	u=$1; shift
+	if have curl; then
+		a=""; for x in "$@"; do a="$a -F $x"; done
+		curl -fsS --connect-timeout 15 --max-time 180 -A "$UA" -F "file=@$OUT" $a "$u" 2>/dev/null
+	elif [ "$(wc -c < $OUT)" -lt 60000 ]; then
+		B=be7000$(date +%s)$$; BODY=/tmp/be7000-report.body
+		{ for x in "$@"; do printf -- '--%s\r\nContent-Disposition: form-data; name="%s"\r\n\r\n%s\r\n' $B "${x%%=*}" "${x#*=}"; done
+		  printf -- '--%s\r\nContent-Disposition: form-data; name="file"; filename="be7000-report.tar.gz"\r\nContent-Type: application/gzip\r\n\r\n' $B
+		  cat $OUT; printf -- '\r\n--%s--\r\n' $B; } > $BODY
+		timeout 180 uclient-fetch -q -T 15 -U "$UA" -O - --header="Content-Type: multipart/form-data; boundary=$B" --post-file=$BODY "$u" 2>/dev/null
+		rm -f $BODY
+	fi
+}
+jstr() { printf '%s' "$1" | tr '\n\r\t' '   ' | sed 's/\\/\\\\/g; s/"/\\"/g'; }
+post_json() { # <url> <json>
+	if have curl; then
+		curl -fsS --connect-timeout 15 --max-time 60 -A "$UA" -H "Content-Type: application/json" --data "$2" "$1" >/dev/null 2>&1
+	else
+		timeout 60 uclient-fetch -q -T 15 -U "$UA" -O /dev/null --header="Content-Type: application/json" --post-data="$2" "$1" >/dev/null 2>&1
+	fi
+}
+
+upload() {
+	# temp.sh первым: x0.at из России часто недоступен
+	URL=$(post_file https://temp.sh/upload | head -1)
+	case "$URL" in https://temp.sh/*) ;; *) URL="" ;; esac
+	if [ -z "$URL" ]; then
+		URL=$(post_file https://x0.at expires=72 | head -1)
+		case "$URL" in https://x0.at/*) ;; *) URL="" ;; esac
+	fi
+	if [ -z "$URL" ] && have nc; then
+		# termbin берёт только ~10 КБ: хотя бы итог проверок
+		cat $D/00-README.txt $D/note.txt $D/checks.txt 2>/dev/null | head -c 10000 > $TXT
+		URL=$(timeout 30 nc termbin.com 9999 < $TXT 2>/dev/null | tr -d '\000' | head -1)
+		case "$URL" in https://termbin.com/*) ;; *) URL="" ;; esac
+	fi
+	REL=$(sed -n "s/^DISTRIB_DESCRIPTION='\(.*\)'/\1/p" /etc/openwrt_release)
+	N=$(grep -v '^###' $D/checks.txt | grep -c 'FAIL:')
+	W=$(uci -q get be7000.diag.webhook)
+	[ -z "$W" ] && W=$(head -1 /etc/be7000-diag-webhook 2>/dev/null)
+	SENT=false
+	if [ -n "$W" ] && [ -n "$URL" ]; then
+		# подпись в Telegram: версия и начало описания проблемы
+		R="$REL"; [ -s $NOTE ] && R="$REL | $(head -c 150 $NOTE)"
+		post_json "$W" "{\"url\":\"$URL\",\"release\":\"$(jstr "$R")\",\"issues\":\"$N\"}" && SENT=true
+	fi
+	SZ=$(wc -c < $OUT 2>/dev/null); [ -z "$SZ" ] && SZ=0
+	if [ -n "$URL" ]; then
+		printf '{"url":"%s","size":%s,"issues":%s,"sent":%s}\n' "$URL" "$SZ" "$N" $SENT
+	else
+		printf '{"error":"не удалось загрузить отчёт (нет интернета или сервисы недоступны), скачайте его кнопкой «Скачать отчёт»","size":%s}\n' "$SZ"
+	fi
+	rm -rf $D $TXT $NOTE
+}
+
+case "$1" in
+	upload|upload-bg) upload ;;
+	*) rm -rf $D; echo $OUT ;;
+esac

@@ -1,0 +1,55 @@
+From 7b816228379786ea888293a48f4b5df5d7b58d10 Mon Sep 17 00:00:00 2001
+From: Trall9 <tralllll9@gmail.com>
+Date: Fri, 4 Dec 2026 00:08:43 +0100
+Subject: [PATCH 31/31] be7000: AQL back to mac80211 defaults 5000/12000
+
+The forced 1000000/1000000 limits let the TX queue grow without bound;
+5 GHz download collapsed while upload was unaffected. Existing
+/etc/rc.local lines are rewritten in place on upgrade.
+
+Claude-Session: https://claude.ai/code/session_01F55aX2gJhor9QkeqXFUTuW
+---
+ .../base-files/etc/uci-defaults/21_be7000_net_perf | 14 ++++++++++----
+ 1 file changed, 10 insertions(+), 4 deletions(-)
+
+diff --git a/target/linux/qualcommbe/ipq95xx/base-files/etc/uci-defaults/21_be7000_net_perf b/target/linux/qualcommbe/ipq95xx/base-files/etc/uci-defaults/21_be7000_net_perf
+index 2527c5a30cb..1d5fa761248 100644
+--- a/target/linux/qualcommbe/ipq95xx/base-files/etc/uci-defaults/21_be7000_net_perf
++++ b/target/linux/qualcommbe/ipq95xx/base-files/etc/uci-defaults/21_be7000_net_perf
+@@ -1,8 +1,10 @@
+ #!/bin/sh
+ # BE7000: сетевой тюнинг Wi-Fi (итоги 26.09, суммарно +25-35% DL).
+-# 1) packet steering; 2) AQL txq limits x6 (mac80211 дефолты 5000/12000
+-#    душили TX на PHY 2402); 3) RPS/XPS на все ядра; 4) ath12k data IRQ
+-#    пиннинг (иначе всё висит на CPU0). Прописывает строки в /etc/rc.local.
++# 1) packet steering; 2) AQL txq limits — с 03.12 оставлены штатные
++#    mac80211 5000/12000 (форс 1000000/1000000 снят: без лимита очередь на
++#    передачу растёт, DL на 5 ГГц валится, UL не страдает); 3) RPS/XPS на
++#    все ядра; 4) ath12k data IRQ пиннинг (иначе всё висит на CPU0).
++#    Прописывает строки в /etc/rc.local.
+ [ "$(board_name)" = "xiaomi,be7000" ] || exit 0
+ 
+ uci -q set network.globals.packet_steering='1'
+@@ -15,7 +17,7 @@ if ! grep -qsF "$AQL_LINE" /etc/rc.local; then
+ $AQL_LINE
+ ( n=0; while [ \$n -lt 30 ] && [ ! -e /sys/kernel/debug/ieee80211/phy1/aql_txq_limit ]; do sleep 1; n=\$((n+1)); done
+   for p in phy0 phy1; do f=/sys/kernel/debug/ieee80211/\$p/aql_txq_limit; [ -e \$f ] || continue
+-    i=0; while [ \$i -lt 4 ]; do echo "\$i 1000000 1000000" > \$f; i=\$((i+1)); done
++    i=0; while [ \$i -lt 4 ]; do echo "\$i 5000 12000" > \$f; i=\$((i+1)); done
+   done ) &
+ # RPS не трогаем на портах qcom_ppe: EDMA сам раскладывает приём по 4 ядрам,
+ # packet-steering.sh (из Beam WRT) держит там rps_cpus=0.
+@@ -34,6 +36,10 @@ for q in /sys/class/net/*/queues/tx-*/xps_cpus; do echo f > \$q 2>/dev/null; don
+   done ) &
+ EOF
+ fi
++# На уже обновлённом роутере блок в rc.local дописан один раз и больше не
++# переписывается (grep выше его находит), поэтому старую строку AQL правим
++# на месте.
++sed -i 's/ 1000000 1000000/ 5000 12000/g' /etc/rc.local
+ # Блок выше дописывается В КОНЕЦ файла — то есть после штатного «exit 0», и
+ # никогда не выполнялся. Переносим exit 0 в самый конец (чинит и rc.local,
+ # восстановленный из старого бэкапа).
+-- 
+2.43.0
+
