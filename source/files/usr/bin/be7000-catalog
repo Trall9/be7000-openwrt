@@ -5,11 +5,17 @@
 //   disk    — рецепты opt-install на USB-диск (qBittorrent, Xray, Docker…);
 //   entware — пакеты Entware (opkg) на ext4-том /opt USB-диска.
 // Команды: status | install <id> | remove <id> | log
+//
+// Темы оформления (вкладка «Система → Язык и стиль»), каталог /usr/share/be7000/themes.json:
+//   themes-status | theme-install <id> | theme-remove <id> | theme-apply <id>
+// Темы не входят в прошивку: .apk качаются с GitHub Releases (проверка sha256) или ставятся
+// из фида OpenWrt (поле feed) — во флеш роутера, только по запросу.
 
 'use strict';
 import * as fs from 'fs';
 
 const CATALOG = '/usr/share/be7000/catalog.json';
+const THEMES = '/usr/share/be7000/themes.json';
 const STATE = '/var/run/be7000-catalog.state';   // "<id> <pid>" или "<id> done <rc>"
 const LOG = '/tmp/be7000-catalog.log';
 const OPT = '/usr/bin/opt-install';
@@ -279,13 +285,172 @@ function remove(id) {
 	exit(rc == 0 ? 0 : 1);
 }
 
+/* ---------- темы оформления ---------- */
+
+function theme_catalog() {
+	let c = json(fs.readfile(THEMES) ?? 'null');
+	if (!c) die('нет каталога тем ' + THEMES);
+	return c;
+}
+
+function theme_find(id) {
+	for (let it in theme_catalog().items)
+		if (it.id == id) return it;
+	die('нет такой темы: ' + id);
+}
+
+function mediaurlbase() {
+	return trim(sh('uci -q get luci.main.mediaurlbase'));
+}
+
+function themes_status() {
+	let inst = apk_db('/lib/apk/db/installed');
+	let rom = apk_db('/rom/lib/apk/db/installed');
+	let cur = mediaurlbase();
+	let res = { busy: busy(), flash_free: df_mb('/overlay'), mediaurlbase: cur, items: {} };
+	for (let it in theme_catalog().items) {
+		let all = true, any = 0, builtin = 0;
+		for (let p in it.pkgs) {
+			if (inst[p]) any = 1; else all = false;
+			if (rom[p]) builtin = 1;
+		}
+		res.items[it.id] = {
+			installed: all ? 1 : 0,
+			partial: (!all && any) ? 1 : 0,
+			builtin: builtin,
+			active: (it.path && it.path == cur) ? 1 : 0
+		};
+	}
+	out(sprintf('%J', res));
+}
+
+// curl проверен на этой прошивке (wget-ssl зависает на редиректах GitHub, uclient-fetch — на TLS)
+function fetch(out, url) {
+	let tool = fs.access('/usr/bin/curl', 'x') ? '/usr/bin/curl -fsSL -m 180 -o' : 'uclient-fetch -q -O';
+	return system(tool + ' ' + q(out) + ' ' + q(url) + ' >>' + LOG + ' 2>&1');
+}
+
+function theme_install(it) {
+	let need = int((it.size ?? 1024) / 1024) + 3;
+	let free = df_mb('/overlay');
+	if (free != null && free < need) {
+		log(sprintf('ОШИБКА: во флеше свободно %d МБ, теме нужно ~%d МБ. Удалите ненужные пакеты.', free, need));
+		return 1;
+	}
+	if (it.feed) {
+		// тема из обычного фида OpenWrt: скачивать нечего, только обновить списки
+		log('обновление списков пакетов…');
+		if (run_logged('apk update >/dev/null') != 0)
+			log('ВНИМАНИЕ: списки не обновились, пробую по старым');
+		let pkgs = with_i18n(it.pkgs);
+		log('apk add ' + join(' ', pkgs));
+		let rc = run_logged('apk add ' + join(' ', map(pkgs, q)));
+		if (rc != 0) log('ОШИБКА: apk add завершился с кодом ' + rc);
+		return rc;
+	}
+	let dir = '/tmp/be7000-theme-' + it.id;
+	system('rm -rf ' + q(dir) + ' && mkdir -p ' + q(dir));
+	let files = [];
+	for (let f in it.files) {
+		let name = replace(f.url, /^.*\//, '');
+		let out = dir + '/' + name;
+		log('скачивание ' + name + '…');
+		if (fetch(out, f.url) != 0) {
+			log('ОШИБКА: не удалось скачать ' + f.url + ' (нет интернета или GitHub недоступен)');
+			system('rm -rf ' + q(dir));
+			return 1;
+		}
+		if (f.sha256) {
+			let got = trim(sh('sha256sum ' + q(out) + " | cut -d' ' -f1"));
+			if (got != f.sha256) {
+				log('ОШИБКА: контрольная сумма не совпала: ' + name);
+				system('rm -rf ' + q(dir));
+				return 1;
+			}
+		}
+		push(files, out);
+	}
+	log('apk add --allow-untrusted (' + length(files) + ' файл(ов))');
+	let rc = run_logged('apk add --allow-untrusted ' + join(' ', map(files, q)));
+	if (rc != 0)
+		log('ОШИБКА: apk add завершился с кодом ' + rc + ' — профиль apk другой или нет фида для зависимостей');
+	system('rm -rf ' + q(dir));
+	return rc;
+}
+
+function theme_worker(id) {
+	let it = theme_find(id);
+	log('===== установка темы «' + it.title + '» =====');
+	let rc = theme_install(it);
+	fs.writefile(STATE, id + ' done ' + rc + '\n');
+	log('===== ' + (rc == 0 ? 'готово' : 'ошибка (код ' + rc + ')') + ' =====');
+}
+
+function theme_start(id) {
+	let it = theme_find(id);
+	let b = busy() ?? json(sh(OPT + ' status 2>/dev/null') || '{}')?.busy;
+	if (b) die('уже идёт установка: ' + b + ' — подождите');
+	fs.writefile(LOG, '');
+	system('setsid /usr/bin/be7000-catalog _theme_worker ' + q(id) + ' </dev/null >/dev/null 2>&1 & echo "' + id + ' $!" > ' + STATE);
+	out('OK: запущено');
+}
+
+function theme_remove(id) {
+	let it = theme_find(id);
+	if (busy()) die('идёт установка — подождите');
+	if (it.path && mediaurlbase() == it.path)
+		die('тема сейчас используется — сначала выберите другую в списке «Дизайн»');
+	let rom = apk_db('/rom/lib/apk/db/installed');
+	let inst = apk_db('/lib/apk/db/installed');
+	let del = filter(it.pkgs, p => inst[p] && !rom[p]);
+	if (!length(del)) die('тема встроена в прошивку — удалить нельзя');
+	fs.writefile(LOG, '');
+	log('===== удаление темы «' + it.title + '» =====');
+	let rc = run_logged('apk del ' + join(' ', map(del, q)));
+	// иначе в списке «Дизайн» остаётся пункт, ведущий на удалённые файлы
+	if (it.path) {
+		// у Material есть варианты MaterialDark/MaterialLight — убираем и их
+		system('for n in $(uci -q show luci.themes | sed -n "s/^luci\\.themes\\.\\([^=]*\\)=.*/\\1/p"); do ' +
+			'v="$(uci -q get luci.themes.$n)"; case "$v" in ' +
+			it.path + '|' + it.path + '-*) uci -q delete luci.themes.$n ;; esac; done');
+		// Footstrap подменяет собой пункт Bootstrap — возвращаем встроенную тему
+		for (let k, v in it.restore ?? {}) {
+			let m = match(k, /^luci\.([^.]+)\.(.+)$/);
+			if (m) system('uci set luci.' + m[1] + '.' + m[2] + '=' + q(v));
+		}
+		let cur = mediaurlbase();
+		if (cur == it.path || substr(cur, 0, length(it.path) + 1) == it.path + '-')
+			system('uci set luci.main.mediaurlbase=/luci-static/bootstrap');
+		system('uci commit luci');
+	}
+	log('===== ' + (rc == 0 ? 'удалено' : 'ошибка (код ' + rc + ')') + ' =====');
+	out(rc == 0 ? 'OK: удалено' : 'ERROR: см. лог');
+	exit(rc == 0 ? 0 : 1);
+}
+
+function theme_apply(id) {
+	let it = theme_find(id);
+	let inst = apk_db('/lib/apk/db/installed');
+	for (let p in it.pkgs)
+		if (!inst[p]) die('тема не установлена — сначала установите');
+	if (!it.path) die('не знаю путь темы — выберите её в списке «Дизайн»');
+	if (system('uci set luci.main.mediaurlbase=' + q(it.path) + ' && uci commit luci') != 0)
+		die('не удалось переключить тему');
+	out('OK: тема включена');
+}
+
 let cmd = ARGV[0], arg = ARGV[1];
 switch (cmd) {
 case 'status':  status(); break;
+case 'themes-status':   themes_status(); break;
+case 'theme-install':   arg || die('укажите тему'); theme_start(arg); break;
+case '_theme_worker':   theme_worker(arg); break;
+case 'theme-remove':    arg || die('укажите тему'); theme_remove(arg); break;
+case 'theme-apply':     arg || die('укажите тему'); theme_apply(arg); break;
 case 'install': arg || die('укажите приложение'); start(arg, '_worker'); break;
 case '_worker': worker(arg); break;
 case 'remove':  arg || die('укажите приложение'); remove(arg); break;
 case 'log':     print(fs.readfile(LOG) ?? ''); break;
 case 'fixup':   fixup(); break;
-default:        out('usage: be7000-catalog {status|install <id>|remove <id>|log}'); exit(2);
+default:        out('usage: be7000-catalog {status|install <id>|remove <id>|log|themes-status|theme-install <id>|theme-remove <id>|theme-apply <id>}'); exit(2);
 }

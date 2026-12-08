@@ -1,0 +1,141 @@
+{
+	"items": [
+		{
+			"id": "argon",
+			"title": "Argon",
+			"desc": "Самая популярная тема LuCI: тёмный/светлый режим, свой цвет, обои и отдельная страница настроек (Система → Argon Config).",
+			"repo": "jerrykuku/luci-theme-argon",
+			"stars": 5693,
+			"pkgs": [
+				"luci-theme-argon",
+				"luci-app-argon-config",
+				"luci-i18n-argon-config-ru"
+			],
+			"version": "3.2.1",
+			"path": "/luci-static/argon",
+			"size": 672,
+			"files": [
+				{
+					"url": "https://github.com/jerrykuku/luci-theme-argon/releases/download/v3.2.1/luci-theme-argon-3.2.1-r1.apk",
+					"sha256": "7e3752958ebf40cbde24ebfc7a32a8fcee8c78fb32c34b7f1e68d6cfaab7e32c",
+					"size": 306239
+				},
+				{
+					"url": "https://github.com/jerrykuku/luci-theme-argon/releases/download/v3.2.1/luci-app-argon-config-3.2.1-r1.apk",
+					"sha256": "e887b1a60f51bf9717230a04ab1ddb47e30f31dcf0fcb707c6fbc00becce7b78",
+					"size": 848
+				},
+				{
+					"url": "https://github.com/jerrykuku/luci-theme-argon/releases/download/v3.2.1/luci-i18n-argon-config-ru-3.2.1-r1.apk",
+					"sha256": "8e5afaf84d093417480fea6539d23973474be4890578492b9d3b5a2f577bc9a2",
+					"size": 4911
+				}
+			]
+		},
+		{
+			"id": "vantage",
+			"title": "Vantage",
+			"desc": "Современная тёмная тема: панель с графиками, список клиентов Wi-Fi, отдельные страницы Vantage.",
+			"repo": "anothaDev/luci-theme-vantage",
+			"stars": 918,
+			"pkgs": [
+				"luci-theme-vantage",
+				"luci-app-vantage",
+				"luci-i18n-vantage-ru",
+				"luci-i18n-vantage-theme-ru"
+			],
+			"version": "1.3.2",
+			"path": "/luci-static/vantage",
+			"size": 400,
+			"files": [
+				{
+					"url": "https://github.com/anothaDev/luci-theme-vantage/releases/download/v1.3.2/luci-theme-vantage-1.3.2-r1.apk",
+					"sha256": "fdb7d43c1a43dbdfc88d935ba6686b51f3b7b4328615948f482aec8f69545d0c",
+					"size": 129040
+				},
+				{
+					"url": "https://github.com/anothaDev/luci-theme-vantage/releases/download/v1.3.2/luci-app-vantage-1.3.2-r1.apk",
+					"sha256": "fd9b2ff4da0ad949e9606beba97ac780080f89755b8101bbbfd9d44da06eb895",
+					"size": 174707
+				},
+				{
+					"url": "https://github.com/anothaDev/luci-theme-vantage/releases/download/v1.3.2/luci-i18n-vantage-ru-1.3.2-r1.apk",
+					"sha256": "4f72332abae8673901e798b2e90582b9c449d01c41079ea5e615801845dfe493",
+					"size": 17043
+				},
+				{
+					"url": "https://github.com/anothaDev/luci-theme-vantage/releases/download/v1.3.2/luci-i18n-vantage-theme-ru-1.3.2-r1.apk",
+					"sha256": "6f69036cdfc84ca7b2c6baaa3138f9453132fe70298f76752edae5e2331ed730",
+					"size": 5144
+				}
+			]
+		},
+		{
+			"id": "aurora",
+			"title": "Aurora",
+			"desc": "Светлая тема с аккуратными формами и градиентами — хорошо читается на телефоне.",
+			"repo": "eamonxg/luci-theme-aurora",
+			"stars": 653,
+			"pkgs": [
+				"luci-theme-aurora"
+			],
+			"version": "1.4.0",
+			"path": "/luci-static/aurora",
+			"size": 420,
+			"files": [
+				{
+					"url": "https://github.com/eamonxg/luci-theme-aurora/releases/download/v1.4.0/luci-theme-aurora-1.4.0-r20260920.apk",
+					"sha256": "05f9015e0a4e2859f6a153f69e472f2984481490d4ce6db19b8a41bba7264f1e",
+					"size": 184843
+				}
+			]
+		},
+		{
+			"id": "proton2025",
+			"title": "Proton 2025",
+			"desc": "Тема в стиле Proton: плотные таблицы, крупные заголовки, тёмный и светлый варианты.",
+			"repo": "ChesterGoodiny/luci-theme-proton2025",
+			"stars": 438,
+			"pkgs": [
+				"luci-theme-proton2025"
+			],
+			"version": "1.4.6",
+			"path": "/luci-static/proton2025",
+			"size": 1544,
+			"files": [
+				{
+					"url": "https://github.com/ChesterGoodiny/luci-theme-proton2025/releases/download/v1.4.6/luci-theme-proton2025-1.4.6-r1.apk",
+					"sha256": "1f7ec321e84e67b8ca990df31353331d220be6e6dcc35c430a20d49ed5ff72b3",
+					"size": 508584
+				}
+			]
+		},
+		{
+			"id": "material",
+			"title": "Material",
+			"desc": "Официальная тема LuCI в стиле Material Design; ставится из фида OpenWrt, без интернета тем.",
+			"repo": "openwrt/luci",
+			"stars": 8036,
+			"pkgs": [
+				"luci-theme-material"
+			],
+			"feed": true,
+			"path": "/luci-static/material"
+		},
+		{
+			"id": "footstrap",
+			"title": "Footstrap",
+			"desc": "Официальная минималистичная тема LuCI (Bootstrap 5); ставится из фида OpenWrt.",
+			"repo": "openwrt/luci",
+			"stars": 8036,
+			"pkgs": [
+				"luci-theme-footstrap"
+			],
+			"feed": true,
+			"path": "/luci-static/footstrap",
+			"restore": {
+				"luci.themes.Bootstrap": "/luci-static/bootstrap"
+			}
+		}
+	]
+}

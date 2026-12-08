@@ -4,6 +4,8 @@
 		"read": {
 			"file": {
 				"/usr/share/be7000/catalog.json": [ "read" ],
+				"/usr/share/be7000/themes.json": [ "read" ],
+				"/tmp/be7000-catalog.log": [ "read" ],
 				"/usr/bin/be7000-catalog": [ "exec" ],
 				"/usr/bin/opt-install": [ "exec" ]
 			}

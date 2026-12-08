@@ -1,0 +1,75 @@
+From 044b84e3cee3addb5bf904d9ef32330ec4da5832 Mon Sep 17 00:00:00 2001
+From: Trall9 <tralllll9@gmail.com>
+Date: Tue, 8 Dec 2026 17:39:08 +0100
+Subject: [PATCH] be7000: theme store in System -> Language and Style
+
+feed-patches: apply LuCI patches with git apply; add the theme store block to
+the system page and the theme catalogue for the BE7000 store.
+---
+ feed-patches/apply.sh                         | 17 +++++++++++-
+ .../0001-be7000-system-page-theme-store.patch | 26 +++++++++++++++++++
+ 2 files changed, 42 insertions(+), 1 deletion(-)
+ create mode 100644 feed-patches/luci/0001-be7000-system-page-theme-store.patch
+
+diff --git a/feed-patches/apply.sh b/feed-patches/apply.sh
+index bf5ab63..4157e20 100755
+--- a/feed-patches/apply.sh
++++ b/feed-patches/apply.sh
+@@ -1,6 +1,21 @@
+ #!/bin/sh
+ # Патчи к фидам OpenWrt, которых ещё нет в upstream. Запускать после ./scripts/feeds update.
+ cd "$(dirname "$0")/.." || exit 1
+-for f in $(cd feed-patches && find . -name '*.patch'); do
++
++# Патчи к LuCI: фид luci — git-дерево, поэтому изменения в его файлы (например, в страницу
++# «Система → Система») накатываются git apply и переживают обновление фида как обычный diff.
++for f in feed-patches/luci/*.patch; do
++	[ -f "$f" ] || continue
++	if git -C feeds/luci apply --check "$PWD/$f" 2>/dev/null; then
++		git -C feeds/luci apply "$PWD/$f" && echo "luci patch: $f"
++	elif git -C feeds/luci apply --reverse --check "$PWD/$f" 2>/dev/null; then
++		echo "luci patch: $f (уже применён)"
++	else
++		echo "luci patch: $f НЕ ПРИМЕНИЛСЯ — фид luci обновился, патч нужно поправить" >&2
++	fi
++done
++
++# Патчи к пакетам: кладутся в каталог пакета, дальше их применяет его Makefile.
++for f in $(cd feed-patches && find . -name '*.patch' ! -path './luci/*'); do
+ 	mkdir -p "feeds/${f%/*}" && cp "feed-patches/$f" "feeds/$f" && echo "feed patch: $f"
+ done
+diff --git a/feed-patches/luci/0001-be7000-system-page-theme-store.patch b/feed-patches/luci/0001-be7000-system-page-theme-store.patch
+new file mode 100644
+index 0000000..e72213b
+--- /dev/null
++++ b/feed-patches/luci/0001-be7000-system-page-theme-store.patch
+@@ -0,0 +1,26 @@
++diff --git a/modules/luci-mod-system/htdocs/luci-static/resources/view/system/system.js b/modules/luci-mod-system/htdocs/luci-static/resources/view/system/system.js
++index 2b9b8f5f..9fbb6535 100644
++--- a/modules/luci-mod-system/htdocs/luci-static/resources/view/system/system.js
+++++ b/modules/luci-mod-system/htdocs/luci-static/resources/view/system/system.js
++@@ -6,6 +6,7 @@
++ 'require rpc';
++ 'require form';
++ 'require tools.widgets as widgets';
+++'require be7000.theme-store as ThemeStore';
++ 
++ const callRcList = rpc.declare({
++ 	object: 'rc',
++@@ -246,6 +247,13 @@ return view.extend({
++ 			if (t.charAt(0) != '.')
++ 				o.value(uci.get('luci', 'themes', t), t);
++ 
+++		/*
+++		 * Дополнительные темы BE7000: не входят в прошивку, ставятся и удаляются отсюда.
+++		 */
+++
+++		o = s.taboption('language', ThemeStore.Store, '_themes', _('Дополнительные темы'),
+++			_('Популярные темы LuCI, которых нет в прошивке: ставятся во флеш по запросу и удаляются обратно.'));
+++
++ 		o = s.taboption('language', form.Flag, '_tablefilters', _('Table Filters'));
++ 		o.default = o.disabled;
++ 		o.uciconfig = 'luci';
+-- 
+2.43.0
+
