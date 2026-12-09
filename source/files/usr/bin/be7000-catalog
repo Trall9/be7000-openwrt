@@ -330,7 +330,19 @@ function fetch(out, url) {
 	return system(tool + ' ' + q(out) + ' ' + q(url) + ' >>' + LOG + ' 2>&1');
 }
 
+// после установки .apk тема уже прописана в luci.themes (её uci-defaults), но активной
+// остаётся прежняя; удалённую/несуществующую тему не восстанавливаем
+function restore_theme(path) {
+	if (!path || !fs.stat('/www' + path)) return;
+	if (mediaurlbase() == path) return;
+	system('uci set luci.main.mediaurlbase=' + q(path) + ' && uci commit luci');
+	log('активная тема оставлена прежней: ' + path);
+}
+
 function theme_install(it) {
+	// uci-defaults темы при установке сразу переключают mediaurlbase на себя.
+	// Запоминаем текущую тему и возвращаем её: выбор темы — отдельным действием в списке «Дизайн».
+	let cur_theme = mediaurlbase();
 	let need = int((it.size ?? 1024) / 1024) + 3;
 	let free = df_mb('/overlay');
 	if (free != null && free < need) {
@@ -346,6 +358,7 @@ function theme_install(it) {
 		log('apk add ' + join(' ', pkgs));
 		let rc = run_logged('apk add ' + join(' ', map(pkgs, q)));
 		if (rc != 0) log('ОШИБКА: apk add завершился с кодом ' + rc);
+		restore_theme(cur_theme);
 		return rc;
 	}
 	let dir = '/tmp/be7000-theme-' + it.id;
@@ -375,6 +388,7 @@ function theme_install(it) {
 	if (rc != 0)
 		log('ОШИБКА: apk add завершился с кодом ' + rc + ' — профиль apk другой или нет фида для зависимостей');
 	system('rm -rf ' + q(dir));
+	restore_theme(cur_theme);
 	return rc;
 }
 

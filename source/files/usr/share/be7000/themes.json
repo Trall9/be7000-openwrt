@@ -111,6 +111,178 @@
 			]
 		},
 		{
+			"id": "alpha",
+			"title": "Alpha",
+			"desc": "Тёмная тема с настраиваемым фоном, акцентным цветом и собственной страницей настроек (Система → Alpha Config).",
+			"repo": "derisamedia/luci-theme-alpha",
+			"stars": 374,
+			"pkgs": [
+				"luci-theme-alpha",
+				"luci-app-alpha-config"
+			],
+			"version": "3.9.7-beta2",
+			"path": "/luci-static/alpha",
+			"size": 3354,
+			"files": [
+				{
+					"url": "https://github.com/derisamedia/luci-theme-alpha/releases/download/3.9.7-beta2/luci-theme-alpha-3.9.7_beta2-r10.apk",
+					"sha256": "05363d9724b105520037d3ea22212e30325d7a4af7ebee3a02c404da1559690b",
+					"size": 2924829
+				},
+				{
+					"url": "https://github.com/derisamedia/luci-theme-alpha/releases/download/3.9.7-beta2/luci-app-alpha-config-2.1-r1.apk",
+					"sha256": "229ffd890a355ddb4460d491d6b1ada707c631265a3d7316d7c54a556519d843",
+					"size": 2521
+				}
+			]
+		},
+		{
+			"id": "kucat",
+			"title": "KuCat",
+			"desc": "Яркая тема с боковым меню и переключателем светлого/тёмного режима; есть своя страница настроек.",
+			"repo": "sirpdboy/luci-theme-kucat",
+			"stars": 277,
+			"pkgs": [
+				"luci-theme-kucat"
+			],
+			"version": "3.1.6",
+			"path": "/luci-static/kucat",
+			"size": 1336,
+			"files": [
+				{
+					"url": "https://github.com/sirpdboy/luci-theme-kucat/releases/download/v3.1.6/luci-theme-kucat-3.1.6-r20251202.apk",
+					"sha256": "9c8338e1c0f4e088fa8d1f84442e2dbd8fab346d7ccc50df977888e2b03ccd72",
+					"size": 1004833
+				}
+			]
+		},
+		{
+			"id": "carbon",
+			"title": "Carbon",
+			"desc": "Строгая тёмная тема в духе Carbon Design: минимум украшений, крупные таблицы, хорошая плотность на десктопе.",
+			"repo": "mrjoechen/luci-theme-carbon",
+			"stars": 203,
+			"pkgs": [
+				"luci-theme-carbon"
+			],
+			"version": "1.2.4",
+			"path": "/luci-static/carbon",
+			"size": 677,
+			"files": [
+				{
+					"url": "https://github.com/mrjoechen/luci-theme-carbon/releases/download/v1.2.4/luci-theme-carbon-1.2.4-r1.apk",
+					"sha256": "449791951fb8b592f65293973617b8dad4075fd51db63a2136ba1795340c5580",
+					"size": 217376
+				}
+			]
+		},
+		{
+			"id": "7dollar",
+			"title": "7Dollar",
+			"desc": "Лёгкая минималистичная тема с крупными элементами — удобно с телефона, почти не занимает место.",
+			"repo": "itsmaiGe/luci-theme-7dollar",
+			"stars": 188,
+			"pkgs": [
+				"luci-theme-7dollar"
+			],
+			"version": "1.0.21",
+			"path": "/luci-static/7dollar",
+			"size": 169,
+			"files": [
+				{
+					"url": "https://github.com/itsmaiGe/luci-theme-7dollar/releases/download/v1.0.21/luci-theme-7dollar-1.0.21-r1.apk",
+					"sha256": "8693f1709f45542a4761e7a941705a305cff9b928c166da2af34684bbc5b153a",
+					"size": 54081
+				}
+			]
+		},
+		{
+			"id": "glass",
+			"title": "Glass",
+			"desc": "Полупрозрачные панели и размытие фона (glassmorphism), светлый и тёмный варианты.",
+			"repo": "rchen14b/luci-theme-glass",
+			"stars": 134,
+			"pkgs": [
+				"luci-theme-glass"
+			],
+			"version": "1.2.0",
+			"path": "/luci-static/glass",
+			"size": 184,
+			"files": [
+				{
+					"url": "https://github.com/rchen14b/luci-theme-glass/releases/download/v1.2.0/luci-theme-glass-1.2.0-r1.apk",
+					"sha256": "96e809277de06348f0f7b5d104ef5ec74892b165a12097d2c7bc3eed6b85df8d",
+					"size": 41917
+				}
+			]
+		},
+		{
+			"id": "fluent",
+			"title": "Fluent",
+			"desc": "Тема в стиле Windows 11 (Fluent Design): плавные формы, акриловые панели, русский перевод оформления.",
+			"repo": "LazuliKao/luci-theme-fluent",
+			"stars": 97,
+			"pkgs": [
+				"luci-theme-fluent",
+				"luci-i18n-fluent-ru"
+			],
+			"version": "1.0.9",
+			"path": "/luci-static/fluent",
+			"size": 850,
+			"files": [
+				{
+					"url": "https://github.com/LazuliKao/luci-theme-fluent/releases/download/v1.0.9/luci-theme-fluent-1.0.9-r1.apk",
+					"sha256": "f4621d41c2ef5522276cf1d112eb476644be348c2aaae9dda69e96fa403a6953",
+					"size": 155366
+				},
+				{
+					"url": "https://github.com/LazuliKao/luci-theme-fluent/releases/download/v1.0.9/luci-i18n-fluent-ru-0.260816.61274.apk",
+					"sha256": "c8e4db963e977a9a0f65e617972bc368cb2ca1f7eb376714341032129cadc17a",
+					"size": 7067
+				}
+			]
+		},
+		{
+			"id": "shadcn",
+			"title": "shadcn/ui",
+			"desc": "Тема по мотивам shadcn/ui: нейтральные цвета, аккуратная типографика, светлый и тёмный режимы.",
+			"repo": "eamonxg/luci-theme-shadcn",
+			"stars": 97,
+			"pkgs": [
+				"luci-theme-shadcn"
+			],
+			"version": "0.6.0",
+			"path": "/luci-static/shadcn",
+			"size": 692,
+			"files": [
+				{
+					"url": "https://github.com/eamonxg/luci-theme-shadcn/releases/download/v0.6.0/luci-theme-shadcn-0.6.0-r20260920.apk",
+					"sha256": "153ffeae12a2c41b667df2795510f8f47d792e19fdd58493f7ca78007c4e2948",
+					"size": 524645
+				}
+			]
+		},
+		{
+			"id": "material3",
+			"title": "Material 3",
+			"desc": "Material Design 3: скруглённые карточки, ripple-эффекты, автоматическая тёмная тема.",
+			"repo": "KawaiiHachimi/luci-theme-material3",
+			"stars": 79,
+			"pkgs": [
+				"luci-theme-material3"
+			],
+			"version": "1.0.6",
+			"path": "/luci-static/material3",
+			"size": 153,
+			"files": [
+				{
+					"url": "https://github.com/KawaiiHachimi/luci-theme-material3/releases/download/v1.0.6/luci-theme-material3-26.156.15499.38397ed.apk",
+					"sha256": "4fb136408296d96e4fa0988c059fca4ddf4ac0f4262fbde727d48174e6984481",
+					"size": 40554
+				}
+			]
+		},
+		{
 			"id": "material",
 			"title": "Material",
 			"desc": "Официальная тема LuCI в стиле Material Design; ставится из фида OpenWrt, без интернета тем.",
