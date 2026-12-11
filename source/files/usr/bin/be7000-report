@@ -14,19 +14,41 @@ TXT=/tmp/be7000-report.txt
 STATUS=/tmp/be7000-report.upload.json
 CSTATUS=/tmp/be7000-report.collect.json
 NOTE=/tmp/be7000-report.note
+LOG=/tmp/be7000-report.log
+LOCK=/tmp/be7000-report.lock
+
+# один сбор/отправка за раз: иначе второй запуск удаляет файлы первого
+# ($D и $OUT общие) и кнопка «Скачать» получает битый или отсутствующий архив
+begin_job() { # $1 — файл статуса; 1, если лок занят (статус уже с ошибкой)
+	# flock снимается сам при выходе фонового процесса; busybox flock есть в обеих сборках
+	# лок-каталог от прежней версии скрипта; файл лока не удалять — в нём flock
+	[ -d $LOCK ] && rm -rf $LOCK
+	exec 9>$LOCK || { printf '{"error":"%s"}\n' 'не удалось открыть /tmp/be7000-report.lock' > "$1"; return 1; }
+	if ! flock -n 9; then
+		printf '{"error":"%s"}\n' 'уже идёт сбор или отправка — дождитесь окончания' > "$1"
+		return 1
+	fi
+	printf '{"state":"running"}\n' > "$1"
+}
 
 # фоновые режимы: fd отвязаны, иначе rpcd ждёт закрытия stdout фона
 # и LuCI падает по таймауту XHR
 case "$1" in
 upload-start)
 	printf '%s' "$2" | head -c 2000 > $NOTE
-	printf '{"state":"running"}\n' > $STATUS
-	( sh "$0" upload-bg > $STATUS.tmp 2>&1; mv $STATUS.tmp $STATUS ) </dev/null >/dev/null 2>&1 &
+	( begin_job $STATUS || exit 0
+	  sh "$0" upload-bg > $STATUS.tmp 2> $LOG
+	  if [ ! -s $STATUS.tmp ]; then printf '{"error":"%s"}\n' 'отправка прервана, подробности в /tmp/be7000-report.log' > $STATUS.tmp; fi
+	  mv $STATUS.tmp $STATUS ) </dev/null >/dev/null 2>&1 &
 	exit 0 ;;
 collect-start)
-	printf '{"state":"running"}\n' > $CSTATUS
-	( sh "$0" >/dev/null 2>&1
-	  printf '{"file":"%s","size":%s}\n' $OUT "$(wc -c < $OUT 2>/dev/null || echo 0)" > $CSTATUS.tmp
+	( begin_job $CSTATUS || exit 0
+	  sh "$0" > $LOG 2>&1
+	  if [ -s $OUT ]; then
+		printf '{"file":"%s","size":%s}\n' $OUT "$(wc -c < $OUT)" > $CSTATUS.tmp
+	  else
+		printf '{"error":"%s"}\n' 'отчёт не собрался, подробности в /tmp/be7000-report.log' > $CSTATUS.tmp
+	  fi
 	  mv $CSTATUS.tmp $CSTATUS ) </dev/null >/dev/null 2>&1 &
 	exit 0 ;;
 upload) printf '%s' "$2" | head -c 2000 > $NOTE ;;

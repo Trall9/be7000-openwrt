@@ -99,6 +99,8 @@ return view.extend({
 		}).then(function() {
 			return fs.read_direct('/tmp/be7000-report.tar.gz', 'blob');
 		}).then(function(b) {
+			if (!b || !b.size)
+				throw new Error(_('архив пустой или не создан — подробности в /tmp/be7000-report.log'));
 			var a = E('a', { 'href': URL.createObjectURL(b), 'download': 'be7000-report-%s.tar.gz'.format(new Date().toISOString().slice(0, 10)) });
 			document.body.appendChild(a); a.click(); a.remove();
 			st.textContent = _('Готово — файл скачан. Приложите его к сообщению автору.');
@@ -107,7 +109,7 @@ return view.extend({
 
 	waitUpload: function(n, file) {
 		var self = this;
-		if ((n = n || 0) > 120) return Promise.reject(new Error(_('слишком долго — попробуйте ещё раз')));
+		if ((n = n || 0) > 200) return Promise.reject(new Error(_('слишком долго — попробуйте ещё раз')));
 		return new Promise(function(r) { window.setTimeout(r, 3000); }).then(function() {
 			return fs.read(file || '/tmp/be7000-report.upload.json').catch(function() { return { data: '' }; });
 		}).then(function(r) {

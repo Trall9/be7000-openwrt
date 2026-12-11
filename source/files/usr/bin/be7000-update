@@ -12,7 +12,9 @@ IMG=$D/sysupgrade.bin
 mkdir -p $D
 
 . /etc/openwrt_release
-CUR=${DISTRIB_RELEASE#be7000-qwrt-}
+# DISTRIB_RELEASE — числовая версия OpenWrt для сторонних скриптов, сборка — в DISTRIB_BUILD
+CUR=${DISTRIB_BUILD:-$DISTRIB_RELEASE}
+CUR=${CUR#be7000-qwrt-}
 VAR=full; case $CUR in *-mini) VAR=mini; CUR=${CUR%-mini} ;; esac
 
 field() { jsonfilter -i $D/latest.json -e "@.$VAR.$1" 2>/dev/null; }

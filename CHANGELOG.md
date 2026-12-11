@@ -1,3 +1,42 @@
+# beta5.3.7 и beta5.3.7-mini — 11.12.2026
+
+Ядро и драйверы те же, что в beta5.3.5/5.3.6 (6.18.64, kmod r18, wpad r9); образы пересобраны
+из-за изменений в base-files и в составе mini.
+
+## forkop на BE7000
+
+- **`DISTRIB_RELEASE` снова числовой** (`SNAPSHOT`), а имя сборки переехало в `DISTRIB_DESCRIPTION`
+  и в новое `DISTRIB_BUILD` (патч `0033`: `include/version.mk`, `package/base-files/image-config.in`,
+  `etc/openwrt_release`). `install.sh` forkop требует по `DISTRIB_RELEASE` версию «24.10 или новее»
+  и на `be7000-qwrt-beta5.3.6` отказывался ставить пакет. `DISTRIB_BUILD` читают `be7000-update`
+  (проверка обновлений) и `22_be7000_apk` (путь фида).
+- **Пакеты forkop в фиде прошивки.** `tools/forkop-feed.sh` (репозиторий с заметками) кладёт
+  `forkop`, `luci-app-forkop`, `luci-i18n-forkop-ru` и `sing-box-forkop` под `aarch64_cortex-a73`
+  в `<версия>/be7000/` gh-pages, подписывает их ключом сборки и пересобирает `packages.adb`.
+  Установка — `apk add luci-app-forkop luci-i18n-forkop-ru` или кнопкой в LuCI, без
+  `--allow-untrusted` и без ручного копирования `.apk`. `sing-box-forkop` заменяет `sing-box`,
+  поэтому Podkop после установки forkop не работает — это выбор одного движка.
+- **mini:** добавлены `ip-full` (forkop использует `ip -4/-6 rule` и `ip route show default`,
+  `ip-tiny` этого не умеет), `ucode-mod-resolv`, `ucode-mod-socket`; остальные зависимости
+  (`nftables-json`, `kmod-nft-nat`, `kmod-nft-tproxy`, `ca-bundle`, `uclient-fetch`, `ucode-mod-*`)
+  там уже были.
+
+## Отчёт
+
+- `be7000-report` собирает и отправляет отчёт под `flock` (`/tmp/be7000-report.lock`): второй запуск
+  больше не удаляет файлы первого, из-за чего архив получался битым или пустым.
+- При ошибке скрипт пишет `{"error":...}` в файл статуса и ведёт журнал `/tmp/be7000-report.log`;
+  LuCI показывает причину и проверяет размер полученного архива.
+
+## Проверено
+
+Оба образа собраны без ошибок. В rootfs: `DISTRIB_RELEASE='SNAPSHOT'`,
+`DISTRIB_BUILD='be7000-qwrt-beta5.3.7'` / `'be7000-qwrt-beta5.3.7-mini'`; в манифестах есть
+`ip-full`, `ucode-mod-resolv`, `ucode-mod-socket`. Фид `be7000-qwrt-beta5.3.7{,-mini}` собран и
+подписан: 340 пакетов в индексе `be7000` (включая 4 пакета forkop), `apk verify` проходит у всех
+`.apk` и у `packages.adb`. Установка forkop, сохранение серверов после перезапуска службы и кнопки
+отчёта **на роутере не проверялись**, образы не прошивались.
+
 # beta5.3.6 и beta5.3.6-mini — 09.12.2026
 
 ## Новое

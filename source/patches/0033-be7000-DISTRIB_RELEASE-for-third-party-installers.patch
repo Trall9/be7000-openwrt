@@ -1,0 +1,83 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Trall9 <tralllll9@gmail.com>
+Date: Thu, 11 Dec 2026 16:45:00 +0100
+Subject: [PATCH 33/33] be7000: DISTRIB_RELEASE for third-party installers
+
+Forkop's install.sh (and other third-party scripts) read DISTRIB_RELEASE
+and require a numeric OpenWrt version, so "be7000-qwrt-beta5.3.6" made
+them refuse the system. Add CONFIG_VERSION_RELEASE: DISTRIB_RELEASE now
+reports that value ("SNAPSHOT"), while the build name stays in
+DISTRIB_DESCRIPTION and in the new DISTRIB_BUILD, which be7000-update
+and 22_be7000_apk read for the feed path.
+---
+ include/version.mk                              |  6 ++++++
+ package/base-files/files/etc/openwrt_release    |  3 ++-
+ package/base-files/image-config.in              |  9 +++++++++
+ 3 files changed, 17 insertions(+), 1 deletion(-)
+
+diff --git a/include/version.mk b/include/version.mk
+index b1e414f1895..96adc58c6d4 100644
+--- a/include/version.mk
++++ b/include/version.mk
+@@ -14,6 +14,7 @@ PKG_CONFIG_DEPENDS += \
+ 	CONFIG_VERSION_HOME_URL \
+ 	CONFIG_VERSION_BUG_URL \
+ 	CONFIG_VERSION_NUMBER \
++	CONFIG_VERSION_RELEASE \
+ 	CONFIG_VERSION_CODE \
+ 	CONFIG_VERSION_REPO \
+ 	CONFIG_VERSION_DIST \
+@@ -29,6 +30,11 @@ sanitize = $(call tolower,$(subst _,-,$(subst $(space),-,$(1))))
+ VERSION_NUMBER:=$(call qstrip,$(CONFIG_VERSION_NUMBER))
+ VERSION_NUMBER:=$(if $(VERSION_NUMBER),$(VERSION_NUMBER),SNAPSHOT)
+ 
++# DISTRIB_RELEASE for third-party scripts (installers check it as "OpenWrt X.Y");
++# the build version stays in VERSION_NUMBER and DISTRIB_DESCRIPTION.
++VERSION_RELEASE:=$(call qstrip,$(CONFIG_VERSION_RELEASE))
++VERSION_RELEASE:=$(if $(VERSION_RELEASE),$(VERSION_RELEASE),$(VERSION_NUMBER))
++
+ VERSION_CODE:=$(call qstrip,$(CONFIG_VERSION_CODE))
+ VERSION_CODE:=$(if $(VERSION_CODE),$(VERSION_CODE),$(REVISION))
+ 
+@@ -95,6 +101,7 @@ endef
+ 
+ VERSION_SED_SCRIPT:=$(SED) 's,%U,$(call sed_escape,$(VERSION_REPO)),g' \
+ 	-e 's,%V,$(call sed_escape,$(VERSION_NUMBER)),g' \
++	-e 's,%L,$(call sed_escape,$(VERSION_RELEASE)),g' \
+ 	-e 's,%v,\L$(call sed_escape,$(subst $(space),_,$(VERSION_NUMBER))),g' \
+ 	-e 's,%C,$(call sed_escape,$(VERSION_CODE)),g' \
+ 	-e 's,%c,\L$(call sed_escape,$(subst $(space),_,$(VERSION_CODE))),g' \
+diff --git a/package/base-files/files/etc/openwrt_release b/package/base-files/files/etc/openwrt_release
+index d03400ca053..50c7baf83a8 100644
+--- a/package/base-files/files/etc/openwrt_release
++++ b/package/base-files/files/etc/openwrt_release
+@@ -1,7 +1,8 @@
+ DISTRIB_ID='%D'
+-DISTRIB_RELEASE='%V'
++DISTRIB_RELEASE='%L'
+ DISTRIB_REVISION='%R'
+ DISTRIB_TARGET='%S'
+ DISTRIB_ARCH='%A'
+ DISTRIB_DESCRIPTION='%D %V %C'
++DISTRIB_BUILD='%V'
+ DISTRIB_TAINTS='%t'
+diff --git a/package/base-files/image-config.in b/package/base-files/image-config.in
+index 24149345b93..cb1b59dbc3d 100644
+--- a/package/base-files/image-config.in
++++ b/package/base-files/image-config.in
+@@ -186,6 +186,15 @@ if VERSIONOPT
+ 			If unspecified, it defaults to SNAPSHOT for the master branch
+ 			or to ##.##-SNAPSHOT on release branches.
+ 
++	config VERSION_RELEASE
++		string
++		prompt "Release version for third-party tools"
++		help
++			This is the OpenWrt version embedded as DISTRIB_RELEASE.
++			Installers of third-party packages check it as "OpenWrt X.Y",
++			so a custom VERSION_NUMBER would make them refuse the system.
++			If unspecified, it defaults to VERSION_NUMBER.
++
+ 	config VERSION_CODE
+ 		string
+ 		prompt "Release version code"

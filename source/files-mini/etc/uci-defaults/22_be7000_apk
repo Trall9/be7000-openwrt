@@ -8,7 +8,9 @@ grep -qx aarch64_generic /etc/apk/arch 2>/dev/null || echo aarch64_generic >> /e
 # Ядро у mini то же, что у полной сборки, поэтому фид — полной (суффикс -mini отбрасываем).
 sed -i '\#/targets/qualcommbe/ipq95xx/packages/#d' /etc/apk/repositories.d/distfeeds.list 2>/dev/null
 . /etc/openwrt_release
-FEED=${DISTRIB_RELEASE%-mini}
+# сборка — в DISTRIB_BUILD (DISTRIB_RELEASE — версия OpenWrt для сторонних скриптов)
+FEED=${DISTRIB_BUILD:-$DISTRIB_RELEASE}
+FEED=${FEED%-mini}
 cat > /etc/apk/repositories.d/be7000.list <<EOF2
 # Фид прошивки BE7000 ($FEED): драйверы (kmod) и пакеты сборки.
 https://trall9.github.io/be7000-openwrt/$FEED/targets/packages.adb
