@@ -16,56 +16,149 @@ CSTATUS=/tmp/be7000-report.collect.json
 NOTE=/tmp/be7000-report.note
 LOG=/tmp/be7000-report.log
 LOCK=/tmp/be7000-report.lock
+LIMIT=${BE7000_REPORT_LIMIT:-120}
+case "$LIMIT" in ''|*[!0-9]*|0*|??????*) LIMIT=120 ;; esac
+START=$(date +%s)
+RUNSTATUS=
 
-# один сбор/отправка за раз: иначе второй запуск удаляет файлы первого
-# ($D и $OUT общие) и кнопка «Скачать» получает битый или отсутствующий архив
-begin_job() { # $1 — файл статуса; 1, если лок занят (статус уже с ошибкой)
-	# flock снимается сам при выходе фонового процесса; busybox flock есть в обеих сборках
-	# лок-каталог от прежней версии скрипта; файл лока не удалять — в нём flock
-	[ -d $LOCK ] && rm -rf $LOCK
-	exec 9>$LOCK || { printf '{"error":"%s"}\n' 'не удалось открыть /tmp/be7000-report.lock' > "$1"; return 1; }
-	if ! flock -n 9; then
-		printf '{"error":"%s"}\n' 'уже идёт сбор или отправка — дождитесь окончания' > "$1"
-		return 1
-	fi
-	printf '{"state":"running"}\n' > "$1"
+report_error() {
+	printf '{"error":"%s"}\n' "$1"
 }
 
-# фоновые режимы: fd отвязаны, иначе rpcd ждёт закрытия stdout фона
-# и LuCI падает по таймауту XHR
-case "$1" in
-upload-start)
-	printf '%s' "$2" | head -c 2000 > $NOTE
-	( begin_job $STATUS || exit 0
-	  sh "$0" upload-bg > $STATUS.tmp 2> $LOG
-	  if [ ! -s $STATUS.tmp ]; then printf '{"error":"%s"}\n' 'отправка прервана, подробности в /tmp/be7000-report.log' > $STATUS.tmp; fi
-	  mv $STATUS.tmp $STATUS ) </dev/null >/dev/null 2>&1 &
-	exit 0 ;;
-collect-start)
-	( begin_job $CSTATUS || exit 0
-	  sh "$0" > $LOG 2>&1
-	  if [ -s $OUT ]; then
-		printf '{"file":"%s","size":%s}\n' $OUT "$(wc -c < $OUT)" > $CSTATUS.tmp
-	  else
-		printf '{"error":"%s"}\n' 'отчёт не собрался, подробности в /tmp/be7000-report.log' > $CSTATUS.tmp
-	  fi
-	  mv $CSTATUS.tmp $CSTATUS ) </dev/null >/dev/null 2>&1 &
-	exit 0 ;;
-upload) printf '%s' "$2" | head -c 2000 > $NOTE ;;
-upload-bg) ;;
-*) rm -f $NOTE ;;
-esac
+# Обновление через rename, чтобы LuCI всегда читала целый JSON.
+write_status() {
+	printf '%s\n' "$1" > "$RUNSTATUS.tmp" && mv "$RUNSTATUS.tmp" "$RUNSTATUS"
+}
 
-rm -rf $D $OUT $TXT; mkdir -p $D
+begin_job() {
+	# Лок-каталог от прежней версии. Файл с flock удалять нельзя.
+	[ ! -d "$LOCK" ] || rmdir "$LOCK" 2>/dev/null
+	if ! : >> "$LOCK"; then
+		report_error 'не удалось открыть /tmp/be7000-report.lock'
+		return 1
+	fi
+	exec 9>>"$LOCK"
+	if ! flock -n 9; then
+		report_error 'уже идёт сбор или отправка — дождитесь окончания'
+		return 1
+	fi
+}
+
+start_bg() {
+	# Дочерний процесс наследует лок и получает собственную сессию.
+	write_status "{\"state\":\"running\",\"start\":$START}" || return 1
+	if ! : > "$LOG"; then
+		write_status "$(report_error 'не удалось открыть /tmp/be7000-report.log')"
+		return 1
+	fi
+	setsid sh "$0" "$1" </dev/null >/dev/null 2>>"$LOG" &
+	printf '{"state":"running"}\n'
+}
+
+uptime_seconds() {
+	read -r up rest < /proc/uptime
+	echo "${up%%.*}"
+}
+START_UPTIME=$(uptime_seconds)
+elapsed() { echo $(( $(uptime_seconds) - START_UPTIME )); }
 have() { command -v "$1" >/dev/null 2>&1; }
-# у каждой команды предел по времени: зависший драйвер не должен вешать отчёт
-T=20; have timeout || timeout() { shift; "$@"; }
+
+# BusyBox timeout сигнализирует только своему процессу. Останавливаем
+# всю группу. Ведущий процесс только ждёт: зависший в ядре find или tail
+# не мешает ведущему процессу завершиться по таймауту.
+run_timed() (
+	exec 7<&0
+	duration=$1
+	shift
+	setsid sh -c 'exec 7<&0; "$@" <&7 7<&- & wait "$!"' \
+		sh "$@" <&7 7<&- 9>&- &
+	command_pid=$!
+	(
+		sleep "$duration" &
+		timer_pid=$!
+		trap 'kill "$timer_pid" 2>/dev/null; exit 0' TERM
+		wait "$timer_pid" && kill -KILL "-$command_pid" 2>/dev/null
+	) </dev/null >/dev/null 2>&1 9>&- &
+	watchdog_pid=$!
+	wait "$command_pid"
+	result=$?
+	kill "$watchdog_pid" 2>/dev/null
+	wait "$watchdog_pid" 2>/dev/null
+	return "$result"
+)
+
 # c <файл> <команда...>; z <файл> <строка sh>; h <файл> <раздел>
-c() { f=$1; shift; { echo "### $*"; timeout $T "$@" 2>&1; echo; } >> $D/$f; }
-z() { f=$1; shift; { echo "### $*"; timeout $T sh -c "$*" 2>&1; echo; } >> $D/$f; }
-h() { printf '\n===== %s =====\n' "$2" >> $D/$1; }
+c() {
+	(
+		file=$1
+		shift
+		command=$*
+		newline='
+'
+		command=${command%%"$newline"*}
+		remaining=$(( LIMIT - $(elapsed) ))
+		if [ "$remaining" -le 0 ]; then
+			echo "### пропущено (лимит ${LIMIT}s): $command"
+		else
+			[ "$remaining" -le 20 ] || remaining=20
+			echo "### $command"
+			run_timed "$remaining" "$@"
+			if [ "$?" -gt 128 ]; then
+				echo "### превышен таймаут команды (${remaining}s)"
+				printf 'таймаут (%s с): %s\n' "$remaining" "$file" >&8
+			fi
+			echo
+		fi
+	) 8>&2 >> "$D/$1" 2>&1
+}
+z() { c "$1" sh -c "$2"; }
+progress() {
+	[ -n "$RUNSTATUS" ] || return 0
+	seconds=$(elapsed)
+	printf '%s: %s с\n' "$1" "$seconds" >&2
+	write_status "{\"state\":\"running\",\"stage\":\"$1\",\"start\":$START,\"elapsed\":$seconds}"
+}
+h() {
+	printf '\n===== %s =====\n' "$2" >> "$D/$1"
+	progress "$2"
+}
+
 # debugfs: читать только статистику, файлы-триггеры не трогать
 DBGSKIP='simulate|reset|radar|trigger|crash|dump|write|pktlog'
+
+case "$1" in
+upload-start|collect-start)
+	begin_job || exit 0
+	case "$1" in
+		upload-start)
+			RUNSTATUS=$STATUS
+			printf '%s' "$2" | head -c 2000 > "$NOTE"
+			start_bg upload-job ;;
+		collect-start)
+			RUNSTATUS=$CSTATUS
+			start_bg collect-job ;;
+	esac
+	exit $? ;;
+upload-job|collect-job)
+	flock -n 9 || exit 1
+	[ "$1" = upload-job ] && RUNSTATUS=$STATUS || RUNSTATUS=$CSTATUS ;;
+*)
+	begin_job || exit 1
+	case "$1" in
+		upload) printf '%s' "$2" | head -c 2000 > "$NOTE" ;;
+		*) rm -f "$NOTE" ;;
+	esac ;;
+esac
+
+finish() {
+	rm -rf "$D" "$OUT.tmp" "$TXT" "$NOTE"
+	[ -z "$RUNSTATUS" ] || write_status "$(report_error 'сбор или отправка прерваны, подробности в /tmp/be7000-report.log')"
+}
+trap finish EXIT
+trap 'exit 1' HUP INT TERM
+rm -rf "$D" "$OUT.tmp" "$TXT"
+[ "$1" != collect-job ] || rm -f "$NOTE"
+mkdir -p "$D" || exit 1
 
 # ---------- система ----------
 h system.txt SISTEMA
@@ -97,25 +190,26 @@ h packages.txt PAKETY
 z packages.txt 'apk list -I 2>/dev/null || opkg list-installed'
 z packages.txt 'cat /etc/apk/world'
 z packages.txt 'cat /etc/apk/repositories /etc/apk/repositories.d/*; cat /etc/opkg/*.conf'
-{ echo "### отличия от образа: + поставлено, - удалено, ~ другая версия"
+z packages.txt '{ echo "### отличия от образа: + поставлено, - удалено, ~ другая версия"
   for f in /rom/lib/apk/db/installed /lib/apk/db/installed; do
-	awk '/^P:/{p=substr($0,3)} /^V:/{print p, substr($0,3)}' $f 2>/dev/null | sort
+	awk '"'"'/^P:/{p=substr($0,3)} /^V:/{print p, substr($0,3)}'"'"' $f 2>/dev/null | sort
 	echo "@@"
-  done | awk '/^@@/{n++; next} n==0{r[$1]=$2; next} {s[$1]=1; if (!($1 in r)) print "+ " $0; else if (r[$1] != $2) print "~ " $1 " " r[$1] " -> " $2}
-	END {for (k in r) if (!(k in s)) print "- " k " " r[k]}'
+  done | awk '"'"'/^@@/{n++; next} n==0{r[$1]=$2; next} {s[$1]=1; if (!($1 in r)) print "+ " $0; else if (r[$1] != $2) print "~ " $1 " " r[$1] " -> " $2}
+	END {for (k in r) if (!(k in s)) print "- " k " " r[k]}'"'"'
   echo; } >> $D/packages.txt
-z packages.txt 'find /overlay/upper -xdev -type f 2>/dev/null | grep -vE "^/overlay/upper/(tmp|var)/|/etc/(shadow|passwd)|/lib/apk/db/" | head -1000'
+z packages.txt '"'"'find /overlay/upper -xdev -type f 2>/dev/null | grep -vE "^/overlay/upper/(tmp|var)/|/etc/(shadow|passwd)|/lib/apk/db/" | head -1000'"'"''
 # файлы, которые в отчёт не берутся никогда: хэши паролей, ключи, учётки сервисов
 SECRETF='/(shadow|gshadow|passwd|group)([.-][0-9a-z]*)?$|smbpasswd|htpasswd|passdb|/radius/|secrets?([.-]|$)|/\.ssh/|authorized_keys|id_(rsa|dsa|ecdsa|ed25519)|cookie|token|credential|/Indexers/|\.(key|pem|crt|der|p12|pfx|jks|tdb|ldb|kdbx|sqlite|db)$'
 # содержимое изменённых файлов (кроме /etc/config — он в config.txt)
-{ echo "### содержимое изменённых файлов overlay (текстовые, до 100 КБ)"
+export SECRETF
+z overlay.txt '{ echo "### содержимое изменённых файлов overlay (текстовые, до 100 КБ)"
   find /overlay/upper -xdev -type f -size -100k 2>/dev/null |
 	grep -vE "^/overlay/upper/(tmp|var|etc/config|etc/dropbear|etc/ssl|root/\.ssh|lib/apk|usr/lib/opkg|etc/luci-uploads)/|\.(ipk|apk|gz|bin)$" | grep -vE "$SECRETF" | head -300 |
 	while read -r f; do
-		n=$(head -c 2000 "$f" | wc -c); t=$(head -c 2000 "$f" | tr -d '\000' | wc -c)
+		n=$(head -c 2000 "$f" | wc -c); t=$(head -c 2000 "$f" | tr -d '"'"'\000'"'"' | wc -c)
 		[ "$n" = "$t" ] || continue
 		echo "##### ${f#/overlay/upper}"; head -c 30000 "$f"; echo
-	done; } > $D/overlay.txt 2>&1
+	done; }'
 z packages.txt 'ls -la /usr/bin/be7000-* /usr/sbin/be7000-* /usr/libexec/be7000-* /etc/init.d/be7000*; md5sum /usr/bin/be7000-* /usr/sbin/be7000-* /usr/libexec/be7000-*'
 z packages.txt 'ls -l /etc/uci-defaults/; echo "(пусто = все отработали)"'
 z packages.txt 'ls -la /etc/be7000*; cat /etc/be7000-rc-state'
@@ -131,20 +225,21 @@ c boot.txt fw_printenv
 # сырое окружение из раздела мимо CRC fw_printenv: что реально видит загрузчик
 z boot.txt 'for m in $(grep appsblenv /proc/mtd | cut -d: -f1); do echo "--- /dev/$m"; dd if=/dev/$m bs=1k count=64 2>/dev/null | tr "\000" "\n" | grep -aE "^[a-z_0-9]+=" | head -80; done'
 z boot.txt 'cat /sys/firmware/devicetree/base/model; echo; tr "\000" " " < /sys/firmware/devicetree/base/compatible; echo'
-mkdir -p $D/pstore
+export D
+z boot.txt 'mkdir -p $D/pstore
 grep -qs " /sys/fs/pstore " /proc/mounts || mount -t pstore pstore /sys/fs/pstore 2>/dev/null
 cp /sys/fs/pstore/* $D/pstore/ 2>/dev/null
-for p in $(ls -d /mnt/*/logs/pstore-* 2>/dev/null | tail -3); do cp -r $p $D/pstore/ 2>/dev/null; done
+for p in $(ls -d /mnt/*/logs/pstore-* 2>/dev/null | tail -3); do cp -r $p $D/pstore/ 2>/dev/null; done'
 z boot.txt 'ls -la /sys/fs/pstore; for f in /sys/fs/pstore/*; do echo "--- $f"; tail -n 150 $f; done'
 z boot.txt 'ls -la /mnt/*/logs | head -40'
 
 # ---------- журналы ----------
 h log.txt ZHURNALY
 c log.txt logread
-LOG=$(ls /mnt/*/logs/router-prev.log 2>/dev/null | head -1)
-[ -n "$LOG" ] && tail -n 5000 "$LOG" > $D/log-prev-boot.txt
-LOG=$(ls /mnt/*/logs/router-current.log 2>/dev/null | head -1)
-[ -n "$LOG" ] && tail -n 3000 "$LOG" > $D/log-disk.txt
+z log.txt 'disk_log=$(ls /mnt/*/logs/router-prev.log 2>/dev/null | head -1)
+[ -n "$disk_log" ] && tail -n 5000 "$disk_log" > $D/log-prev-boot.txt
+disk_log=$(ls /mnt/*/logs/router-current.log 2>/dev/null | head -1)
+[ -n "$disk_log" ] && tail -n 3000 "$disk_log" > $D/log-disk.txt'
 h dmesg.txt DMESG
 c dmesg.txt dmesg
 
@@ -222,22 +317,20 @@ z proxy.txt 'logread | grep -iE "podkop|netshift|tachyon|forkop|sing-box|xray|mi
 
 # ---------- приложения на диске (/opt, Entware и т.п.) ----------
 h opt.txt OPT
-OPTS=$(for d in /opt /mnt/*/opt; do [ -d "$d" ] && readlink -f "$d"; done | sort -u)
-for d in $OPTS; do
-	z opt.txt "ls -la $d; ls $d/apps $d/etc 2>/dev/null; du -sh $d/* 2>/dev/null"
-	{ echo "### конфиги $d"
-	  ( cd $d && find . -maxdepth 5 -type f -size -200k 2>/dev/null ) |
-		grep -E "\.(conf|json|yaml|yml|ini|cfg|toml)$|/config$|/etc/[^/]+$" |
-		grep -vE "/(BT_backup|cache|Cache|tmp|share|lib|include|man|Definitions|data|node_modules)/|broken|backup|\.bak|\.old|\.deps\.json|runtimeconfig|staticwebassets" |
-		grep -vE "$SECRETF" | head -100 |
-		while read -r f; do f=$d/${f#./}; echo "##### $f"; head -c 40000 "$f"; echo; done
-	  echo "### журналы $d"
-	  find $d -maxdepth 6 -type f -name "*.log" 2>/dev/null | head -30 |
-		while read -r f; do echo "##### $f (хвост)"; tail -n 150 "$f"; echo; done; } >> $D/opt.txt 2>&1
-done
-# предел на раздел, чтобы архив не раздувало
-[ -f $D/opt.txt ] && { head -c 600000 $D/opt.txt > $D/opt.t; mv $D/opt.t $D/opt.txt; }
-[ -n "$OPTS" ] && z opt.txt 'cat /opt/etc/init.d/S* 2>/dev/null | head -c 50000; ls -la /opt/etc/init.d 2>/dev/null'
+z opt.txt 'for d in /opt /mnt/*/opt; do [ -d "$d" ] && readlink -f "$d"; done | sort -u |
+	while IFS= read -r d; do
+		ls -la "$d"; ls "$d/apps" "$d/etc" 2>/dev/null; du -sh "$d"/* 2>/dev/null
+		echo "### конфиги $d"
+		(cd "$d" && find . -maxdepth 5 -type f -size -200k 2>/dev/null) |
+			grep -E "\.(conf|json|yaml|yml|ini|cfg|toml)$|/config$|/etc/[^/]+$" |
+			grep -vE "/(BT_backup|cache|Cache|tmp|share|lib|include|man|Definitions|data|node_modules)/|broken|backup|\.bak|\.old|\.deps\.json|runtimeconfig|staticwebassets" |
+			grep -vE "$SECRETF" | head -100 |
+			while IFS= read -r f; do f=$d/${f#./}; echo "##### $f"; head -c 40000 "$f"; echo; done
+		echo "### журналы $d"
+		find "$d" -maxdepth 6 -type f -name "*.log" 2>/dev/null | head -30 |
+			while IFS= read -r f; do echo "##### $f (хвост)"; tail -n 150 "$f"; echo; done
+	done | head -c 600000'
+z opt.txt 'cat /opt/etc/init.d/S* 2>/dev/null | head -c 50000; ls -la /opt/etc/init.d 2>/dev/null'
 
 # ---------- накопители, USB ----------
 h storage.txt HRANILISHCHE
@@ -257,24 +350,24 @@ done
 
 # ---------- автоматические проверки ----------
 h checks.txt PROVERKI
-chk() { printf '%-34s %s\n' "$1" "$2" >> $D/checks.txt; }
+z checks.txt 'chk() { printf '"'"'%-34s %s\n'"'"' "$1" "$2"; }
 bad() { chk "$1" "FAIL: $2"; }
 ok() { chk "$1" "ok: $2"; }
 warn() { chk "$1" "WARN: $2"; }
 
-chk release "$(sed -n "s/^DISTRIB_DESCRIPTION='\(.*\)'/\1/p" /etc/openwrt_release)"
+chk release "$(sed -n "s/^DISTRIB_DESCRIPTION='"'"'\(.*\)'"'"'/\1/p" /etc/openwrt_release)"
 chk kernel "$(uname -r)"
 chk uptime "$(cut -d. -f1 /proc/uptime)s"
 # с какого момента журнал: покрывает ли он время сбоя
 L0=$(logread | head -1 | cut -c1-24)
-chk log_since "${L0:-пусто} (буфер $(uci -q get system.@system[0].log_size || echo 64) КБ; загрузка $(date -d @$(( $(date +%s) - $(cut -d. -f1 /proc/uptime) )) '+%a %b %e %H:%M:%S %Y' 2>/dev/null))"
-chk load "$(cut -d' ' -f1-3 /proc/loadavg)"
+chk log_since "${L0:-пусто} (буфер $(uci -q get system.@system[0].log_size || echo 64) КБ; загрузка $(date -d @$(( $(date +%s) - $(cut -d. -f1 /proc/uptime) )) '"'"'+%a %b %e %H:%M:%S %Y'"'"' 2>/dev/null))"
+chk load "$(cut -d'"'"' '"'"' -f1-3 /proc/loadavg)"
 
-MA=$(awk '/MemAvailable/{print int($2/1024)}' /proc/meminfo)
+MA=$(awk '"'"'/MemAvailable/{print int($2/1024)}'"'"' /proc/meminfo)
 [ "${MA:-0}" -lt 60 ] && bad mem_available "${MA} MB" || ok mem_available "${MA} MB"
-OV=$(df /overlay 2>/dev/null | awk 'NR==2{sub("%","",$5); print $5}')
+OV=$(df /overlay 2>/dev/null | awk '"'"'NR==2{sub("%","",$5); print $5}'"'"')
 if [ "${OV:-0}" -ge 95 ]; then bad overlay "занято ${OV}%"; elif [ "${OV:-0}" -ge 85 ]; then warn overlay "занято ${OV}%"; else ok overlay "занято ${OV}%"; fi
-TM=$(df /tmp 2>/dev/null | awk 'NR==2{sub("%","",$5); print $5}')
+TM=$(df /tmp 2>/dev/null | awk '"'"'NR==2{sub("%","",$5); print $5}'"'"')
 [ "${TM:-0}" -ge 90 ] && bad tmp "занято ${TM}%" || ok tmp "занято ${TM}%"
 [ "$(date +%Y)" -lt 2025 ] && bad time "часы не синхронизированы: $(date)" || ok time "$(date)"
 T0=$(cat /sys/class/thermal/thermal_zone0/temp 2>/dev/null)
@@ -297,7 +390,7 @@ chk uboot_bootdelay "$(fw_printenv -n bootdelay 2>/dev/null)"
 C=$(ls /sys/fs/pstore/ 2>/dev/null | wc -l)
 [ "$C" -gt 0 ] && bad pstore "$C файлов: прошлая перезагрузка была паникой ядра" || ok pstore "пусто"
 # при загрузке pstore переносится на диск — смотреть и сохранённые копии
-P=$(for p in $(ls -d /mnt/*/logs/pstore-* 2>/dev/null | tail -3); do grep -qas "Kernel panic" $p/* && echo "${p##*pstore-}: $(grep -ahs "Kernel panic" $p/* | head -1 | sed 's/^.*Kernel panic - //' | cut -c1-60)"; done | tr '\n' ';')
+P=$(for p in $(ls -d /mnt/*/logs/pstore-* 2>/dev/null | tail -3); do grep -qas "Kernel panic" $p/* && echo "${p##*pstore-}: $(grep -ahs "Kernel panic" $p/* | head -1 | sed '"'"'s/^.*Kernel panic - //'"'"' | cut -c1-60)"; done | tr '"'"'\n'"'"' '"'"';'"'"')
 [ -n "$P" ] && warn pstore_saved "паники в сохранённых: $P" || ok pstore_saved "паник в последних 3 нет"
 # без -i: иначе ловит oops=panic в cmdline и mtdoops/ramoops
 dmesg | grep -qE "Call trace:|Kernel panic|general protection|watchdog bite|BUG:|Internal error: Oops|Oops:" && bad dmesg "есть oops/BUG" || ok dmesg "без oops"
@@ -306,7 +399,7 @@ dmesg | grep -qiE "Out of memory|oom-kill" && bad oom "срабатывал OOM-
 # «failed to find the peer»/«flush transmit queue» — штатный шум при отключении клиента
 N=$(dmesg | grep -ciE "ath1[12]k.*(firmware crash|crashed|assert|fatal|recovery|mhi.*(error|fail)|qmi.*fail)")
 [ "$N" -gt 0 ] && bad wifi_fw "$N строк сбоя прошивки Wi-Fi" || ok wifi_fw "без сбоев"
-N=$(logread | grep "crash loop" | sed 's/.*Instance //' | cut -d' ' -f1 | sort -u | tr '\n' ' ')
+N=$(logread | grep "crash loop" | sed '"'"'s/.*Instance //'"'"' | cut -d'"'"' '"'"' -f1 | sort -u | tr '"'"'\n'"'"' '"'"' '"'"')
 [ -n "$N" ] && bad procd "службы в цикле падений: $N"
 N=$(logread | grep -ciE "kmodloader.*fail|failed to load")
 [ "$N" -gt 0 ] && warn kmod "$N ошибок загрузки модулей"
@@ -321,12 +414,12 @@ for p in /sys/kernel/debug/ieee80211/phy*/ath12k/board_id; do
 done
 N=$(iw dev 2>/dev/null | grep -c "type AP")
 [ "$N" -eq 0 ] && bad wifi_ap "ни одной точки доступа не поднято" || ok wifi_ap "$N"
-for d in $(iw dev 2>/dev/null | awk '/Interface/{print $2}'); do
-	chk "iface $d" "$(iw dev $d info | grep -E 'ssid|type|channel|txpower' | tr -s ' \t\n' ' ')"
-	iw dev $d station dump 2>/dev/null | awk '
+for d in $(iw dev 2>/dev/null | awk '"'"'/Interface/{print $2}'"'"'); do
+	chk "iface $d" "$(iw dev $d info | grep -E '"'"'ssid|type|channel|txpower'"'"' | tr -s '"'"' \t\n'"'"' '"'"' '"'"')"
+	iw dev $d station dump 2>/dev/null | awk '"'"'
 		/^Station/ {if (st != "") print st, tx, rx, sig; st = $2; tx = 0; rx = 0; sig = 0}
 		/tx bitrate/ {tx = $3} /rx bitrate/ {rx = $3} /^[[:space:]]signal:/ {sig = $2}
-		END {if (st != "") print st, tx, rx, sig}' |
+		END {if (st != "") print st, tx, rx, sig}'"'"' |
 	while read -r st tx rx sig; do
 		# скорость последнего кадра: в простое скачет, поэтому без вердикта
 		chk "rate $st" "TX ${tx} / RX ${rx} Mbit, сигнал $sig"
@@ -334,13 +427,13 @@ for d in $(iw dev 2>/dev/null | awk '/Interface/{print $2}'); do
 done
 for p in /sys/kernel/debug/ieee80211/phy*/aql_txq_limit; do
 	[ -e "$p" ] || continue
-	A=$(awk 'NR==2{print $2" "$3}' "$p")
+	A=$(awk '"'"'NR==2{print $2" "$3}'"'"' "$p")
 	[ "$A" = "5000 12000" ] && ok "aql $(echo $p | cut -d/ -f6)" "$A" || warn "aql $(echo $p | cut -d/ -f6)" "$A (штатно 5000 12000)"
 done
 
 # сеть
 WS=$(ubus call network.interface.wan status 2>/dev/null)
-[ "$(echo "$WS" | jsonfilter -e '@.up' 2>/dev/null)" = true ] && ok wan "up $(echo "$WS" | jsonfilter -e '@.proto')" || bad wan "не поднят"
+[ "$(echo "$WS" | jsonfilter -e '"'"'@.up'"'"' 2>/dev/null)" = true ] && ok wan "up $(echo "$WS" | jsonfilter -e '"'"'@.proto'"'"')" || bad wan "не поднят"
 ip route | grep -q "^default" && ok default_route "есть" || bad default_route "нет"
 ip -6 route | grep -q "^default" && ok default_route6 "есть" || warn default_route6 "нет IPv6"
 ping -c 2 -W 2 1.1.1.1 >/dev/null 2>&1 && ok ping_1.1.1.1 "отвечает" || bad ping_1.1.1.1 "не отвечает"
@@ -378,12 +471,13 @@ for s in /etc/init.d/*; do
 	grep -q "procd_open_instance" $s 2>/dev/null || continue
 	$s enabled 2>/dev/null || continue
 	n=${s##*/}; J=$(ubus call service list "{\"name\":\"$n\"}" 2>/dev/null)
-	echo "$J" | grep -q '"running": false' || continue
-	E=$(echo "$J" | jsonfilter -e '@[*].instances[*].exit_code' 2>/dev/null | grep -v '^0$' | head -1)
+	echo "$J" | grep -q '"'"'"running": false'"'"' || continue
+	E=$(echo "$J" | jsonfilter -e '"'"'@[*].instances[*].exit_code'"'"' 2>/dev/null | grep -v '"'"'^0$'"'"' | head -1)
 	[ -n "$E" ] && warn "svc_$n" "включена, но завершилась с кодом $E"
 done
 
-printf '### ИТОГО FAIL: %s  WARN: %s\n' "$(grep -v '^###' $D/checks.txt | grep -c 'FAIL:')" "$(grep -v '^###' $D/checks.txt | grep -c 'WARN:')" >> $D/checks.txt
+'
+printf '### ИТОГО FAIL: %s  WARN: %s\n' "$(grep -v '^###' "$D/checks.txt" | grep -c 'FAIL:')" "$(grep -v '^###' "$D/checks.txt" | grep -c 'WARN:')" >> "$D/checks.txt"
 
 # ---------- описание от пользователя ----------
 [ -s $NOTE ] && { echo "Описание проблемы от пользователя:"; cat $NOTE; echo; } > $D/note.txt
@@ -433,7 +527,9 @@ done
   echo "Начинать с checks.txt (FAIL/WARN) и note.txt. Файлы:"
   for f in $D/*.txt; do printf '  %-20s %s строк\n' "${f##*/}" "$(wc -l < $f)"; done; } > $D/00-README.txt
 
-tar -czf $OUT -C /tmp be7000-report
+progress ARHIV
+run_timed 30 tar -czf "$OUT.tmp" -C /tmp be7000-report &&
+	mv "$OUT.tmp" "$OUT" || exit 1
 
 # ---------- отправка ----------
 # Архив — на публичный файлообменник, ссылка — на адрес доставки
@@ -451,7 +547,7 @@ post_file() { # <url> [поле=значение]... → ответ сервис
 		{ for x in "$@"; do printf -- '--%s\r\nContent-Disposition: form-data; name="%s"\r\n\r\n%s\r\n' $B "${x%%=*}" "${x#*=}"; done
 		  printf -- '--%s\r\nContent-Disposition: form-data; name="file"; filename="be7000-report.tar.gz"\r\nContent-Type: application/gzip\r\n\r\n' $B
 		  cat $OUT; printf -- '\r\n--%s--\r\n' $B; } > $BODY
-		timeout 180 uclient-fetch -q -T 15 -U "$UA" -O - --header="Content-Type: multipart/form-data; boundary=$B" --post-file=$BODY "$u" 2>/dev/null
+		run_timed 180 uclient-fetch -q -T 15 -U "$UA" -O - --header="Content-Type: multipart/form-data; boundary=$B" --post-file=$BODY "$u" 2>/dev/null
 		rm -f $BODY
 	fi
 }
@@ -460,22 +556,24 @@ post_json() { # <url> <json>
 	if have curl; then
 		curl -fsS --connect-timeout 15 --max-time 60 -A "$UA" -H "Content-Type: application/json" --data "$2" "$1" >/dev/null 2>&1
 	else
-		timeout 60 uclient-fetch -q -T 15 -U "$UA" -O /dev/null --header="Content-Type: application/json" --post-data="$2" "$1" >/dev/null 2>&1
+		run_timed 60 uclient-fetch -q -T 15 -U "$UA" -O /dev/null --header="Content-Type: application/json" --post-data="$2" "$1" >/dev/null 2>&1
 	fi
 }
 
 upload() {
 	# temp.sh первым: x0.at из России часто недоступен
+	progress TEMP_SH
 	URL=$(post_file https://temp.sh/upload | head -1)
 	case "$URL" in https://temp.sh/*) ;; *) URL="" ;; esac
 	if [ -z "$URL" ]; then
+		progress X0_AT
 		URL=$(post_file https://x0.at expires=72 | head -1)
 		case "$URL" in https://x0.at/*) ;; *) URL="" ;; esac
 	fi
 	if [ -z "$URL" ] && have nc; then
 		# termbin берёт только ~10 КБ: хотя бы итог проверок
 		cat $D/00-README.txt $D/note.txt $D/checks.txt 2>/dev/null | head -c 10000 > $TXT
-		URL=$(timeout 30 nc termbin.com 9999 < $TXT 2>/dev/null | tr -d '\000' | head -1)
+		URL=$(run_timed 30 nc termbin.com 9999 < $TXT 2>/dev/null | tr -d '\000' | head -1)
 		case "$URL" in https://termbin.com/*) ;; *) URL="" ;; esac
 	fi
 	REL=$(sed -n "s/^DISTRIB_DESCRIPTION='\(.*\)'/\1/p" /etc/openwrt_release)
@@ -494,10 +592,17 @@ upload() {
 	else
 		printf '{"error":"не удалось загрузить отчёт (нет интернета или сервисы недоступны), скачайте его кнопкой «Скачать отчёт»","size":%s}\n' "$SZ"
 	fi
-	rm -rf $D $TXT $NOTE
 }
 
 case "$1" in
 	upload|upload-bg) upload ;;
-	*) rm -rf $D; echo $OUT ;;
+	upload-job)
+		# Стадии отправки обновляют тот же статус, поэтому ответ пишется отдельно.
+		upload > "$D/upload-result" && [ -s "$D/upload-result" ] &&
+			mv "$D/upload-result" "$RUNSTATUS" || exit 1 ;;
+	collect-job)
+		rm -rf "$D"
+		write_status "{\"file\":\"$OUT\",\"size\":$(wc -c < "$OUT")}" || exit 1 ;;
+	*) echo "$OUT" ;;
 esac
+RUNSTATUS=

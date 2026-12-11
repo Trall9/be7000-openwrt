@@ -8,6 +8,13 @@
 
 var BIN = '/usr/bin/be7000-update';
 
+/* разделы отчёта: скрипт пишет их латиницей, пользователю показываем по-русски */
+var STAGE = { SISTEMA: 'система', PAKETY: 'пакеты', ZAGRUZKA: 'загрузка', ZHURNALY: 'журналы',
+	DMESG: 'dmesg', SLUZHBY: 'службы', WIFI: 'Wi-Fi', SET: 'сеть', SVYAZ: 'связь',
+	FAERVOL: 'фаервол', PROKSI: 'прокси', OPT: '/opt', HRANILISHCHE: 'накопители',
+	KONFIGI: 'конфиги', PROVERKI: 'проверки', ARHIV: 'архив',
+	TEMP_SH: 'отправка на temp.sh', X0_AT: 'отправка на x0.at' };
+
 function run(cmd) {
 	return fs.exec(BIN, [cmd]).then(function(r) {
 		try { return JSON.parse(r.stdout); } catch (e) { return { error: r.stderr || r.stdout || _('нет ответа') }; }
@@ -92,11 +99,9 @@ return view.extend({
 	report: function() {
 		var st = document.getElementById('rep-st');
 		var self = this;
-		st.textContent = _('Сбор… около минуты.');
+		st.textContent = _('Сбор… до 2 минут.');
 		// сбор в фоне: синхронный вызов не укладывается в таймаут rpc 20 с
-		return fs.exec('/usr/bin/be7000-report', ['collect-start']).then(function() {
-			return self.waitUpload(0, '/tmp/be7000-report.collect.json');
-		}).then(function() {
+		return self.startReport(['collect-start'], '/tmp/be7000-report.collect.json').then(function() {
 			return fs.read_direct('/tmp/be7000-report.tar.gz', 'blob');
 		}).then(function(b) {
 			if (!b || !b.size)
@@ -107,17 +112,47 @@ return view.extend({
 		}).catch(function(e) { st.textContent = _('Ошибка: ') + (e.message || e); });
 	},
 
-	waitUpload: function(n, file) {
+	startReport: function(args, file) {
 		var self = this;
-		if ((n = n || 0) > 200) return Promise.reject(new Error(_('слишком долго — попробуйте ещё раз')));
-		return new Promise(function(r) { window.setTimeout(r, 3000); }).then(function() {
-			return fs.read(file || '/tmp/be7000-report.upload.json').catch(function() { return { data: '' }; });
-		}).then(function(r) {
-			var s = null;
-			try { s = JSON.parse((r.data || '').trim()); } catch (e) {}
-			if (!s || s.state == 'running') return self.waitUpload(n + 1, file);
-			if (s.error) throw new Error(s.error);
-			return s;
+		return fs.exec('/usr/bin/be7000-report', args).then(function(r) {
+			var status;
+			try { status = JSON.parse(r.stdout); } catch (e) {}
+			if (status && status.error) throw new Error(status.error);
+			if (r.code || !status || status.state !== 'running')
+				throw new Error(_('не удалось запустить отчёт (журнал /tmp/be7000-report.log)'));
+			return self.waitUpload(file, { deadline: Date.now() + 600000, changed: Date.now(), missing: 0 });
+		});
+	},
+
+	waitUpload: function(file, poll) {
+		var self = this;
+		return new Promise(function(resolve) { window.setTimeout(resolve, 3000); }).then(function() {
+			return fs.read(file).catch(function() { return ''; });
+		}).then(function(data) {
+			var now = Date.now();
+			var status;
+			try { status = JSON.parse(data); } catch (e) {}
+			if (status && status.error) throw new Error(status.error);
+			if (status && (status.url || status.file)) return status;
+
+			if (status && status.state === 'running') {
+				poll.missing = 0;
+				if (poll.last !== data) {
+					poll.last = data;
+					poll.changed = now;
+				}
+				var stage = status.stage ? (STAGE[status.stage] || status.stage) + ', ' : '';
+				var elapsed = (status.elapsed || 0) + Math.floor((now - poll.changed) / 1000);
+				var label = status.stage === 'TEMP_SH' || status.stage === 'X0_AT' ? _('Отправка… ') : _('Сбор… ');
+				document.getElementById('rep-st').textContent = label + stage + elapsed + _(' с');
+			} else if (++poll.missing >= 10) {
+				throw new Error(_('статус отчёта недоступен (журнал /tmp/be7000-report.log)'));
+			}
+
+			if (now - poll.changed >= 360000 || now >= poll.deadline)
+				throw new Error(_('отчёт слишком долго не завершается (журнал /tmp/be7000-report.log)'));
+
+			return self.waitUpload(file, poll);
 		});
 	},
 
@@ -128,9 +163,7 @@ return view.extend({
 		st.textContent = _('Сбор и отправка… это может занять пару минут.');
 		box.replaceChildren();
 		var note = (document.getElementById('rep-note') || {}).value || '';
-		return fs.exec('/usr/bin/be7000-report', ['upload-start', note.trim()]).then(function() {
-			return self.waitUpload(0);
-		}).then(function(s) {
+		return self.startReport(['upload-start', note.trim()], '/tmp/be7000-report.upload.json').then(function(s) {
 			var inp = E('input', { 'type': 'text', 'value': s.url, 'readonly': 'readonly', 'class': 'cbi-input-text', 'style': 'width:100%' });
 			function copied() { st.textContent = _('Ссылка скопирована — отправьте её автору.'); }
 			box.replaceChildren(
