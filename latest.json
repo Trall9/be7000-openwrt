@@ -1,14 +1,14 @@
 {
  "full": {
-  "version": "beta5.3.6",
-  "url": "https://api.github.com/repos/Trall9/be7000-openwrt/releases/assets/855402632",
-  "sha256": "e036b9c7c454a3e7771cb9820384237b1902a44cbeb3af83ebd7148581071591",
-  "notes": "https://github.com/Trall9/be7000-openwrt/releases/tag/beta5.3.6"
+  "version": "beta5.3.7",
+  "url": "https://api.github.com/repos/Trall9/be7000-openwrt/releases/assets/866191953",
+  "sha256": "ab498195bd31926b0fa1e64a7662e52726e29923d81ff2869c27c11e60d6f65f",
+  "notes": "https://github.com/Trall9/be7000-openwrt/releases/tag/beta5.3.7"
  },
  "mini": {
-  "version": "beta5.3.6",
-  "url": "https://api.github.com/repos/Trall9/be7000-openwrt/releases/assets/855403586",
-  "sha256": "7ee0626caa58b8936999c4effdc156174e5c996b1c84886cc56aca68a67c2c57",
-  "notes": "https://github.com/Trall9/be7000-openwrt/releases/tag/beta5.3.6-mini"
+  "version": "beta5.3.7",
+  "url": "https://api.github.com/repos/Trall9/be7000-openwrt/releases/assets/866192415",
+  "sha256": "2b84616c2f7033fa96cb11580a842cdcac12bedd79978184051862c71b4f3549",
+  "notes": "https://github.com/Trall9/be7000-openwrt/releases/tag/beta5.3.7-mini"
  }
 }
