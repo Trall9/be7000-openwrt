@@ -8,6 +8,7 @@
 # Команды только читают состояние, ничего не меняют.
 # Секреты вырезаются; UUID, токены в ссылках, публичные IP, MAC маскируются.
 # Адрес доставки: uci be7000.diag.webhook или файл /etc/be7000-diag-webhook.
+umask 077
 D=/tmp/be7000-report
 OUT=/tmp/be7000-report.tar.gz
 TXT=/tmp/be7000-report.txt
@@ -27,7 +28,7 @@ report_error() {
 
 # Обновление через rename, чтобы LuCI всегда читала целый JSON.
 write_status() {
-	printf '%s\n' "$1" > "$RUNSTATUS.tmp" && mv "$RUNSTATUS.tmp" "$RUNSTATUS"
+	printf '{"job":"%s",%s\n' "${REPORT_JOB:-}" "${1#\{}" > "$RUNSTATUS.tmp" && mv "$RUNSTATUS.tmp" "$RUNSTATUS"
 }
 
 begin_job() {
@@ -129,10 +130,13 @@ DBGSKIP='simulate|reset|radar|trigger|crash|dump|write|pktlog'
 case "$1" in
 upload-start|collect-start)
 	begin_job || exit 0
+	REPORT_JOB=$3
+	case "$REPORT_JOB" in *[!0-9]*|?????????????????????*) exit 1 ;; esac
+	export REPORT_JOB
 	case "$1" in
 		upload-start)
 			RUNSTATUS=$STATUS
-			printf '%s' "$2" | head -c 2000 > "$NOTE"
+			[ "$2" != " " ] && printf '%s' "$2" | head -c 2000 > "$NOTE" || : > "$NOTE"
 			start_bg upload-job ;;
 		collect-start)
 			RUNSTATUS=$CSTATUS
@@ -145,7 +149,7 @@ upload-job|collect-job)
 *)
 	begin_job || exit 1
 	case "$1" in
-		upload) printf '%s' "$2" | head -c 2000 > "$NOTE" ;;
+		upload) [ "$2" != " " ] && printf '%s' "$2" | head -c 2000 > "$NOTE" || : > "$NOTE" ;;
 		*) rm -f "$NOTE" ;;
 	esac ;;
 esac
@@ -599,7 +603,7 @@ case "$1" in
 	upload-job)
 		# Стадии отправки обновляют тот же статус, поэтому ответ пишется отдельно.
 		upload > "$D/upload-result" && [ -s "$D/upload-result" ] &&
-			mv "$D/upload-result" "$RUNSTATUS" || exit 1 ;;
+			write_status "$(cat "$D/upload-result")" || exit 1 ;;
 	collect-job)
 		rm -rf "$D"
 		write_status "{\"file\":\"$OUT\",\"size\":$(wc -c < "$OUT")}" || exit 1 ;;
