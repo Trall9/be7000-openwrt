@@ -13,7 +13,7 @@ var STAGE = { SISTEMA: 'система', PAKETY: 'пакеты', ZAGRUZKA: 'за
 	DMESG: 'dmesg', SLUZHBY: 'службы', WIFI: 'Wi-Fi', SET: 'сеть', SVYAZ: 'связь',
 	FAERVOL: 'фаервол', PROKSI: 'прокси', OPT: '/opt', HRANILISHCHE: 'накопители',
 	KONFIGI: 'конфиги', PROVERKI: 'проверки', ARHIV: 'архив',
-	TEMP_SH: 'отправка на temp.sh', X0_AT: 'отправка на x0.at' };
+	RELAY: 'передача архива автору' };
 
 function run(cmd) {
 	return fs.exec(BIN, [cmd]).then(function(r) {
@@ -96,23 +96,28 @@ return view.extend({
 		});
 	},
 
+	downloadReport: function(status) {
+		if (!status.size || status.file !== '/tmp/be7000-report.tar.gz')
+			throw new Error(_('Архив не создан. Проверьте /tmp/be7000-report.log'));
+		// Штатный механизм LuCI для скачивания больших файлов без таймаута XHR.
+		var form = E('form', { method: 'post', action: L.env.cgi_base + '/cgi-download' }, [
+			E('input', { type: 'hidden', name: 'sessionid', value: L.env.sessionid }),
+			E('input', { type: 'hidden', name: 'path', value: status.file }),
+			E('input', { type: 'hidden', name: 'filename', value: 'be7000-report-' + new Date().toISOString().slice(0, 10) + '.tar.gz' })
+		]);
+		document.body.appendChild(form);
+		form.submit();
+		form.remove();
+	},
+
 	report: function() {
 		var st = document.getElementById('rep-st');
 		var self = this;
+		document.getElementById('rep-link').replaceChildren();
 		st.textContent = _('Сбор… до 2 минут.');
 		// сбор в фоне: синхронный вызов не укладывается в таймаут rpc 20 с
 		return self.startReport(['collect-start', '-'], '/tmp/be7000-report.collect.json').then(function(status) {
-			if (!status.size || status.file !== '/tmp/be7000-report.tar.gz')
-				throw new Error(_('Архив не создан. Проверьте /tmp/be7000-report.log'));
-			// Штатный механизм LuCI для скачивания больших файлов без таймаута XHR.
-			var form = E('form', { method: 'post', action: L.env.cgi_base + '/cgi-download' }, [
-				E('input', { type: 'hidden', name: 'sessionid', value: L.env.sessionid }),
-				E('input', { type: 'hidden', name: 'path', value: status.file }),
-				E('input', { type: 'hidden', name: 'filename', value: 'be7000-report-' + new Date().toISOString().slice(0, 10) + '.tar.gz' })
-			]);
-			document.body.appendChild(form);
-			form.submit();
-			form.remove();
+			self.downloadReport(status);
 			st.textContent = _('Архив готов. Проверьте загрузки браузера.');
 		}).catch(function(e) { st.textContent = _('Ошибка: ') + (e.message || e); });
 	},
@@ -121,11 +126,11 @@ return view.extend({
 		// Если RPC потерял ответ, читаем статус именно этого запуска. Повторно не отправляем.
 		var poll = { job: String(Date.now()) + String(Math.floor(Math.random() * 100000)),
 			deadline: Date.now() + 720000, changed: Date.now(), missing: 0 };
-		fs.exec('/usr/bin/be7000-report', args.concat(poll.job)).then(function(r) {
+		fs.exec_direct('/usr/bin/be7000-report', args.concat(poll.job), 'text').then(function(r) {
 			var status;
-			try { status = JSON.parse(r.stdout); } catch (e) {}
+			try { status = JSON.parse(r); } catch (e) {}
 			if (status && status.error) poll.error = status.error;
-			else if (r.code) poll.error = _('Не удалось запустить отчёт. Проверьте /tmp/be7000-report.log');
+			else if (!status || status.state !== "running") poll.error = _('Не удалось запустить отчёт. Проверьте /tmp/be7000-report.log');
 		}).catch(function() { /* Проверяем статус через отдельный запрос. */ });
 		return this.waitUpload(file, poll);
 	},
@@ -151,7 +156,7 @@ return view.extend({
 				}
 				var stage = status.stage ? (STAGE[status.stage] || status.stage) + ', ' : '';
 				var elapsed = (status.elapsed || 0) + Math.floor((now - poll.changed) / 1000);
-				var label = status.stage === 'TEMP_SH' || status.stage === 'X0_AT' ? _('Отправка… ') : _('Сбор… ');
+				var label = status.stage === 'RELAY' ? _('Отправка… ') : _('Сбор… ');
 				document.getElementById('rep-st').textContent = label + stage + elapsed + _(' с');
 			} else if (++poll.missing >= 10) {
 				throw new Error(_('статус отчёта недоступен (журнал /tmp/be7000-report.log)'));
@@ -171,21 +176,17 @@ return view.extend({
 		st.textContent = _('Сбор и отправка… это может занять пару минут.');
 		box.replaceChildren();
 		var note = (document.getElementById('rep-note') || {}).value || '';
-		return self.startReport(['upload-start', note.trim() || ' '], '/tmp/be7000-report.upload.json').then(function(s) {
-			var inp = E('input', { 'type': 'text', 'value': s.url, 'readonly': 'readonly', 'class': 'cbi-input-text', 'style': 'width:100%' });
-			function copied() { st.textContent = _('Ссылка скопирована — отправьте её автору.'); }
-			box.replaceChildren(
-				E('p', {}, s.sent ? _('Отчёт отправлен автору. Если пишете в тему прошивки — приложите и эту ссылку:') : _('Отчёт загружен. Отправьте эту ссылку автору — по ней он скачает архив с диагностикой:')),
-				inp,
-				E('p', {}, [ E('button', { 'class': 'btn cbi-button cbi-button-apply', 'click': function() {
-					inp.select();
-					if (navigator.clipboard && navigator.clipboard.writeText)
-						navigator.clipboard.writeText(s.url).then(copied).catch(function() { document.execCommand('copy'); copied(); });
-					else { document.execCommand('copy'); copied(); }
-				} }, _('Копировать ссылку')) ]),
-				E('p', { 'class': 'cbi-section-descr' }, _('Ссылка живёт около 72 часов. Внутри — журналы, состояние Wi-Fi, сети, разгрузки, дисков и список автоматических проверок. Пароли и ключи вырезаны, MAC-адреса и внешние IP скрыты.'))
-			);
-			st.textContent = '';
+		return self.startReport(['upload-start', note.trim().replace(/[\r\n\t]+/g, ' ') || ' '], '/tmp/be7000-report.upload.json').then(function(s) {
+			if (s.sent === true) {
+				st.textContent = _('Telegram подтвердил доставку архива автору.');
+				return;
+			}
+			st.textContent = s.reason === 'too_large' ? _('Архив больше 5 МиБ.') :
+				s.reason === 'delivery' ? _('Доставка не подтверждена.') :
+				_('Сервис прямой отправки недоступен. Архив остался на роутере.');
+			box.replaceChildren(E('button', { type: 'button', 'class': 'btn cbi-button', 'click': function() {
+				self.downloadReport(s);
+			} }, _('Скачать готовый отчёт')));
 		}).catch(function(e) { st.textContent = _('Ошибка: ') + (e.message || e); });
 	},
 
@@ -196,7 +197,7 @@ return view.extend({
 			E('div', { 'class': 'cbi-section', 'id': 'upd-box' }),
 			E('h3', {}, _('Отчёт для автора')),
 			E('div', { 'class': 'cbi-section' }, [
-				E('p', {}, _('«Скачать отчёт» сохраняет архив на вашем устройстве. «Отправить автору» загружает его на публичный файлообменник и пытается передать ссылку автору. Доступ есть у каждого, кто знает ссылку. Внутри всё состояние роутера: журналы и сбои, Wi-Fi (каналы, ширины, скорости клиентов, AQL), сеть и разгрузка, диски и USB, конфиги и автоматический список проверок с пометкой, что именно сломано. Перед публикацией ссылки проверьте содержимое архива. Автоматическое скрытие личных данных может быть неполным.')),
+				E('p', {}, _('«Скачать отчёт» сохраняет архив на вашем устройстве. «Отправить автору» передаёт архив через Cloudflare Worker в Telegram автора без публичной ссылки. Внутри всё состояние роутера: журналы и сбои, Wi-Fi (каналы, ширины, скорости клиентов, AQL), сеть и разгрузка, диски и USB, конфиги и автоматический список проверок с пометкой, что именно сломано. Перед отправкой можно скачать архив и проверить его содержимое. Автоматическое скрытие личных данных может быть неполным.')),
 				E('textarea', { 'id': 'rep-note', 'class': 'cbi-input-textarea', 'rows': 3, 'maxlength': 2000, 'style': 'width:100%', 'placeholder': _('Что не работает и с какого момента (необязательно)') }),
 				E('button', { 'class': 'btn cbi-button', 'click': ui.createHandlerFn(this, 'report') }, _('Скачать отчёт')), ' ',
 				E('button', { 'class': 'btn cbi-button cbi-button-apply', 'click': ui.createHandlerFn(this, 'upload') }, _('Отправить автору')),

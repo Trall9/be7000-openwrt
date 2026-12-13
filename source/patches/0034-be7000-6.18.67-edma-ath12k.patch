@@ -1,0 +1,3572 @@
+From a109d50d80a9e22f3d827a2f2b4ff51489cde73f Mon Sep 17 00:00:00 2001
+From: Trall9 <tralllll9@gmail.com>
+Date: Sun, 13 Dec 2026 23:42:10 +0100
+Subject: [PATCH] BE7000: Linux 6.18.67, EDMA DMA accounting and ath12k REO
+ fixes
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Linux stable updates from OpenWrt 1df002997799, b37e338a57a3, 8966964a68f5. EDMA 0919/0920 and ath12k 316–319 from timofey-maykov/be7000-openwrt v1.6.1. Adapt WEXT and sysfs to 6.18.67.
+---
+ package/kernel/mac80211/Makefile              |   2 +-
+ .../kernel/mac80211/patches/ath12k/316.patch  |  74 ++
+ .../kernel/mac80211/patches/ath12k/317.patch  | 107 ++
+ .../kernel/mac80211/patches/ath12k/318.patch  |  64 ++
+ ...-fix-truncated-tx-buffer-dma-address.patch |  38 +
+ .../patches/build/150-sysfs-backport.patch    |   2 +-
+ .../build/420-wext-netns-6.18.67.patch        |  12 +
+ ...er-avoid-busy-polling-in-accept-loop.patch | 128 ---
+ ...erver-fix-signing-multi-iov-response.patch |   8 +-
+ ...-tcp-timers-alive-for-kernel-sockets.patch |   2 +-
+ ...tener-task-lifetime-on-netdev-events.patch | 102 --
+ ...v7.1-net-add-netdev_from_priv-helper.patch |   2 +-
+ ...t-dsa-b53-allow-VID-0-for-BCM5325-65.patch |   4 +-
+ ...-net-pppoe-implement-GRO-GSO-support.patch |  14 +-
+ ...ce_path_ctx-to-dev_fill_forward_path.patch |   2 +-
+ ...table-restore-ieee80211-forward-path.patch |   4 +-
+ ...ble-use-the-vlan-id-not-the-full-tci.patch |  56 --
+ ...eliminate-local-type-for-tc-policers.patch |   2 +-
+ ...tack-to-dsa_switch_ops-port_policer_.patch |   2 +-
+ ...hy-c45-add-genphy_c45_pma_soft_reset.patch |   2 +-
+ ...-setup-and-read-master-slave-helpers.patch |   6 +-
+ ...register-the-PHY-interrupt-with-the-.patch |   2 +-
+ ...clamp-num_mb-to-avoid-divide-by-zero.patch |   2 +-
+ ...op-ahash-speed-tests-when-setkey-fai.patch |   2 +-
+ target/linux/generic/config-6.18              |   1 +
+ .../hack-6.18/200-tools_portability.patch     |   2 +-
+ ...-abort-configuration-on-unset-symbol.patch |   4 +-
+ .../generic/hack-6.18/253-ksmbd-config.patch  |   2 +-
+ ...rans-call-add-disks-after-mtd-device.patch |   6 +-
+ ...-netfilter-add-xt_FLOWOFFLOAD-target.patch |   2 +-
+ ...t-size-the-hashtable-more-adequately.patch |   2 +-
+ .../721-net-add-packet-mangeling.patch        |  12 +-
+ .../hack-6.18/901-debloat_sock_diag.patch     |   2 +-
+ .../generic/hack-6.18/902-debloat_proc.patch  |   8 +-
+ .../hack-6.18/904-debloat_dma_buf.patch       |   2 +-
+ .../911-kobject_add_broadcast_uevent.patch    |   2 +-
+ ...dules-builtin-modinfo-from-vmlinux_o.patch |   4 +-
+ ...950-silence-unused-variable-warnings.patch |   2 +-
+ target/linux/generic/kernel-6.18              |   4 +-
+ ...include-asm-rwonce.h-for-kernel-code.patch |   4 +-
+ .../103-kbuild-export-SUBARCH.patch           |   2 +-
+ ...ge_allow_receiption_on_disabled_port.patch |  29 +-
+ ...artitions-efi-apply-Linux-code-style.patch |  21 +-
+ ...llow-assigning-partition-Device-Tree.patch |   6 +-
+ ...-block-add-support-for-notifications.patch |   2 +-
+ ...ck-add-new-genhd-flag-GENHD_FL_NVMEM.patch |   2 +-
+ .../pending-6.18/630-packet_socket_type.patch |  16 +-
+ ...fix-switchdev-host-mdb-entry-updates.patch |   2 +-
+ ...chdev-add-br_switchdev_fdb_find_port.patch |   2 +-
+ .../pending-6.18/655-increase_skb_pad.patch   |   2 +-
+ ...ng-with-source-address-failed-policy.patch |  20 +-
+ ..._F_GSO_FRAGLIST-from-NETIF_F_GSO_SOF.patch |  10 +-
+ ...ow_offload-handle-netdevice-events-f.patch |   6 +-
+ ...les-ignore-EOPNOTSUPP-on-flowtable-d.patch |   2 +-
+ ...le-carry-a-priority-into-the-offload.patch |   4 +-
+ ...ble-tear-down-direct-xmit-flows-when.patch |   8 +-
+ ...d-knob-for-filtering-rx-tx-BPDU-pack.patch |  22 +-
+ ...0211_ptr-even-with-no-CFG82111-suppo.patch |   2 +-
+ ..._eth_soc-improve-keeping-track-of-of.patch |   9 +-
+ ...Fix-DMA-allocations-on-57766-devices.patch |  31 -
+ ..._wed-skip-ring-reset-in-wdma_tx_ring.patch |  34 -
+ ..._wed-fix-reset-condition-for-rx-wdma.patch |  34 -
+ ...-mtk_wed-free-up-rings-during-detach.patch |  38 -
+ ..._wed-setup-WDMA_RING_TX-0-for-non-DB.patch |  46 -
+ .../811-pci_disable_usb_common_quirks.patch   |   2 +-
+ .../pending-6.18/834-ledtrig-libata.patch     |  12 +-
+ ...d-hardware-accelerated-blink-support.patch | 146 ---
+ ...-report-over-current-faults-via-INTb.patch |   8 +-
+ ...driver-for-Motorcomm-Quad-2.5GbE-phy.patch |   2 +-
+ ...9-net-qcom-ppe-track-tx-dma-mappings.patch | 915 ++++++++++++++++++
+ ...-qcom-ppe-avoid-edma-macro-shadowing.patch | 107 ++
+ 71 files changed, 1482 insertions(+), 758 deletions(-)
+ create mode 100644 package/kernel/mac80211/patches/ath12k/316.patch
+ create mode 100644 package/kernel/mac80211/patches/ath12k/317.patch
+ create mode 100644 package/kernel/mac80211/patches/ath12k/318.patch
+ create mode 100644 package/kernel/mac80211/patches/ath12k/319-wifi-ath12k-fix-truncated-tx-buffer-dma-address.patch
+ create mode 100644 package/kernel/mac80211/patches/build/420-wext-netns-6.18.67.patch
+ delete mode 100644 target/linux/generic/backport-6.18/500-v6.19-ksmbd-server-avoid-busy-polling-in-accept-loop.patch
+ delete mode 100644 target/linux/generic/backport-6.18/504-v7.3-ksmbd-fix-listener-task-lifetime-on-netdev-events.patch
+ delete mode 100644 target/linux/generic/backport-6.18/706-04-v7.3-netfilter-flowtable-use-the-vlan-id-not-the-full-tci.patch
+ delete mode 100644 target/linux/generic/pending-6.18/791-tg3-Fix-DMA-allocations-on-57766-devices.patch
+ delete mode 100644 target/linux/generic/pending-6.18/793-01-net-ethernet-mtk_wed-skip-ring-reset-in-wdma_tx_ring.patch
+ delete mode 100644 target/linux/generic/pending-6.18/793-02-net-ethernet-mtk_wed-fix-reset-condition-for-rx-wdma.patch
+ delete mode 100644 target/linux/generic/pending-6.18/793-03-net-ethernet-mtk_wed-free-up-rings-during-detach.patch
+ delete mode 100644 target/linux/generic/pending-6.18/793-04-net-ethernet-mtk_wed-setup-WDMA_RING_TX-0-for-non-DB.patch
+ delete mode 100644 target/linux/generic/pending-6.18/880-leds-st1202-add-hardware-accelerated-blink-support.patch
+ create mode 100644 target/linux/qualcommbe/patches-6.18/0919-net-qcom-ppe-track-tx-dma-mappings.patch
+ create mode 100644 target/linux/qualcommbe/patches-6.18/0920-net-qcom-ppe-avoid-edma-macro-shadowing.patch
+
+diff --git a/package/kernel/mac80211/Makefile b/package/kernel/mac80211/Makefile
+index 27d1dd7d264..4141d37301e 100644
+--- a/package/kernel/mac80211/Makefile
++++ b/package/kernel/mac80211/Makefile
+@@ -12,7 +12,7 @@ PKG_NAME:=mac80211
+ 
+ PKG_SOURCE_VERSION:=7.2
+ PKG_VERSION:=$(subst -,_,$(PKG_SOURCE_VERSION))
+-PKG_RELEASE:=18
++PKG_RELEASE:=19
+ PKG_LICENSE:=GPL-2.0-only
+ PKG_LICENSE_FILES:=COPYING
+ 
+diff --git a/package/kernel/mac80211/patches/ath12k/316.patch b/package/kernel/mac80211/patches/ath12k/316.patch
+new file mode 100644
+index 00000000000..248ba98e44a
+--- /dev/null
++++ b/package/kernel/mac80211/patches/ath12k/316.patch
+@@ -0,0 +1,74 @@
++wifi: ath12k: serialize REO submission and callback registration
++
++Allocate callback state before submitting a command. Otherwise allocation
++failure leaves an untracked command in flight and lets callers retry it.
++Hold the completion-list lock through submission and registration so a
++fast completion cannot be consumed before its callback is visible.
++
++Related proposal: https://lists.openwall.net/linux-kernel/2026/11/04/88
++
++--- a/drivers/net/wireless/ath/ath12k/wifi7/dp_rx.c
+++++ b/drivers/net/wireless/ath/ath12k/wifi7/dp_rx.c
++@@ -144,40 +144,34 @@
++ 					    enum hal_reo_cmd_status status))
++ {
++ 	struct ath12k_dp *dp = ath12k_ab_to_dp(ab);
++-	struct ath12k_dp_rx_reo_cmd *dp_cmd;
+++	struct ath12k_dp_rx_reo_cmd *dp_cmd = NULL;
++ 	struct hal_srng *cmd_ring;
++ 	int cmd_num;
++ 
+++	if (cb) {
+++		dp_cmd = kzalloc_obj(*dp_cmd, GFP_ATOMIC);
+++		if (!dp_cmd)
+++			return -ENOMEM;
+++
+++		dp_cmd->data = *rx_tid;
+++		dp_cmd->handler = cb;
+++	}
+++
++ 	cmd_ring = &ab->hal.srng_list[dp->reo_cmd_ring.ring_id];
+++
+++	/* A status can arrive as soon as the command ring is published. */
+++	spin_lock_bh(&dp->reo_cmd_lock);
++ 	cmd_num = ath12k_wifi7_hal_reo_cmd_send(ab, cmd_ring, type, cmd);
++-
++-	/* cmd_num should start from 1, during failure return the error code */
++-	if (cmd_num < 0)
++-		return cmd_num;
++-
++-	/* reo cmd ring descriptors has cmd_num starting from 1 */
++-	if (cmd_num == 0)
++-		return -EINVAL;
++-
++-	if (!cb)
++-		return 0;
++-
++-	/* Can this be optimized so that we keep the pending command list only
++-	 * for tid delete command to free up the resource on the command status
++-	 * indication?
++-	 */
++-	dp_cmd = kzalloc_obj(*dp_cmd, GFP_ATOMIC);
++-
++-	if (!dp_cmd)
++-		return -ENOMEM;
++-
++-	memcpy(&dp_cmd->data, rx_tid, sizeof(*rx_tid));
++-	dp_cmd->cmd_num = cmd_num;
++-	dp_cmd->handler = cb;
++-
++-	spin_lock_bh(&dp->reo_cmd_lock);
++-	list_add_tail(&dp_cmd->list, &dp->reo_cmd_list);
+++	if (cmd_num > 0 && dp_cmd) {
+++		dp_cmd->cmd_num = cmd_num;
+++		list_add_tail(&dp_cmd->list, &dp->reo_cmd_list);
+++	}
++ 	spin_unlock_bh(&dp->reo_cmd_lock);
+++
+++	if (cmd_num <= 0) {
+++		kfree(dp_cmd);
+++		return cmd_num ? cmd_num : -EINVAL;
+++	}
++ 
++ 	return 0;
++ }
+diff --git a/package/kernel/mac80211/patches/ath12k/317.patch b/package/kernel/mac80211/patches/ath12k/317.patch
+new file mode 100644
+index 00000000000..61c822c41c0
+--- /dev/null
++++ b/package/kernel/mac80211/patches/ath12k/317.patch
+@@ -0,0 +1,107 @@
++wifi: ath12k: keep RX queue DMA mappings after failed REO flush
++
++The flush status can report errors in the execution status or the flush
++payload. Keep failed descriptors mapped until datapath teardown and
++retire their command IDs so later requests can reuse the ring safely.
++
++--- a/drivers/net/wireless/ath/ath12k/dp.h
+++++ b/drivers/net/wireless/ath/ath12k/dp.h
++@@ -486,12 +486,14 @@
++ 	 * - reo_cmd_cache_flush_list
++ 	 * - reo_cmd_cache_flush_count
++ 	 */
++ 	spinlock_t reo_rxq_flush_lock;
++ 	struct list_head reo_cmd_list;
+++	struct list_head reo_failed_flush_list;
++ 	/* protects access to below fields,
++ 	 * - reo_cmd_list
+++	 * - reo_failed_flush_list
++ 	 */
++ 	spinlock_t reo_cmd_lock;
++ 	struct ath12k_hp_update_timer reo_cmd_timer;
++ 	struct ath12k_hp_update_timer tx_ring_timer[DP_TCL_NUM_RING_MAX];
++ 	struct ath12k_spt_info *spt_info;
++--- a/drivers/net/wireless/ath/ath12k/dp.c
+++++ b/drivers/net/wireless/ath/ath12k/dp.c
++@@ -1479,10 +1479,11 @@
++ 
++ 	dp = ath12k_ab_to_dp(ab);
++ 	dp->ab = ab;
++ 
++ 	INIT_LIST_HEAD(&dp->reo_cmd_list);
+++	INIT_LIST_HEAD(&dp->reo_failed_flush_list);
++ 	INIT_LIST_HEAD(&dp->reo_cmd_cache_flush_list);
++ 	INIT_LIST_HEAD(&dp->reo_cmd_update_rx_queue_list);
++ 	spin_lock_init(&dp->reo_cmd_lock);
++ 	spin_lock_init(&dp->reo_rxq_flush_lock);
++ 
++--- a/drivers/net/wireless/ath/ath12k/dp_rx.c
+++++ b/drivers/net/wireless/ath/ath12k/dp_rx.c
++@@ -428,10 +428,11 @@
++ 		kfree(cmd_cache);
++ 	}
++ 	spin_unlock_bh(&dp->reo_rxq_flush_lock);
++ 
++ 	spin_lock_bh(&dp->reo_cmd_lock);
+++	list_splice_init(&dp->reo_failed_flush_list, &dp->reo_cmd_list);
++ 	list_for_each_entry_safe(cmd, tmp, &dp->reo_cmd_list, list) {
++ 		list_del(&cmd->list);
++ 		ath12k_dp_rx_tid_cleanup(ab, &cmd->data.qbuf);
++ 		kfree(cmd);
++ 	}
++--- a/drivers/net/wireless/ath/ath12k/wifi7/dp_rx.c
+++++ b/drivers/net/wireless/ath/ath12k/wifi7/dp_rx.c
++@@ -2222,10 +2222,17 @@
++ 						       DP_RXDMA_REFILL_RING_SIZE,
++ 						       &tlv_filter);
++ 	}
++ 
++ 	return ret;
+++}
+++
+++static bool ath12k_wifi7_reo_flush_failed(const struct hal_reo_status *status)
+++{
+++	return status->uniform_hdr.cmd_status != HAL_REO_CMD_SUCCESS ||
+++	       status->u.flush_cache.err_detected ||
+++	       status->u.flush_cache.cache_controller_flush_status_err;
++ }
++ 
++ void ath12k_wifi7_dp_rx_process_reo_status(struct ath12k_dp *dp)
++ {
++ 	struct ath12k_base *ab = dp->ab;
++@@ -2282,15 +2289,32 @@
++ 			continue;
++ 		}
++ 
++ 		spin_lock_bh(&dp->reo_cmd_lock);
++ 		list_for_each_entry_safe(cmd, tmp, &dp->reo_cmd_list, list) {
++-			if (reo_status.uniform_hdr.cmd_num == cmd->cmd_num) {
++-				found = true;
++-				list_del(&cmd->list);
+++			if (reo_status.uniform_hdr.cmd_num != cmd->cmd_num)
+++				continue;
+++
+++			/* A failed flush may leave the descriptor in use by REO.
+++			 * Keep its DMA mapping until datapath teardown and
+++			 * remove the command from matching before the ring reuses
+++			 * its command number.
+++			 */
+++			if (tag == HAL_REO_FLUSH_CACHE_STATUS &&
+++			    cmd->handler == ath12k_dp_reo_cmd_free &&
+++			    ath12k_wifi7_reo_flush_failed(&reo_status)) {
+++				ath12k_warn(ab, "keeping rx tid %u descriptor after REO flush failure (status %u, error %u, cache error %u)\n",
+++					    cmd->data.tid, reo_status.uniform_hdr.cmd_status,
+++					    reo_status.u.flush_cache.err_code,
+++					    reo_status.u.flush_cache.cache_controller_flush_status_err);
+++				list_move_tail(&cmd->list, &dp->reo_failed_flush_list);
++ 				break;
++ 			}
+++
+++			found = true;
+++			list_del(&cmd->list);
+++			break;
++ 		}
++ 		spin_unlock_bh(&dp->reo_cmd_lock);
++ 
++ 		if (found) {
++ 			cmd->handler(dp, (void *)&cmd->data,
+diff --git a/package/kernel/mac80211/patches/ath12k/318.patch b/package/kernel/mac80211/patches/ath12k/318.patch
+new file mode 100644
+index 00000000000..6e42eee093f
+--- /dev/null
++++ b/package/kernel/mac80211/patches/ath12k/318.patch
+@@ -0,0 +1,64 @@
++From: Sebastian Salmhofer <sebastian.salmhofer@salmtek.com>
++Subject: [PATCH] wifi: ath12k: flush REO queue extension segments before release
++
++Backport the REO cache flush sequence to backports 7.2. A single
++1K flush may leave extension segments dirty on QCN9274 hw2.0.
++Queue those segments first and retain the status-bearing base flush
++and its existing descriptor ownership and failure handling.
++
++Link: https://lore.kernel.org/linux-wireless/20260831151011.2336305-1-sebastian.salmhofer@salmtek.com/
++Signed-off-by: Sebastian Salmhofer <sebastian.salmhofer@salmtek.com>
++[Use the existing retry path and keep segment addresses aligned for the mapped size.]
++
++--- a/drivers/net/wireless/ath/ath12k/wifi7/dp_rx.c
+++++ b/drivers/net/wireless/ath/ath12k/wifi7/dp_rx.c
++@@ -225,29 +225,34 @@
++ 				    struct ath12k_dp_rx_tid_rxq *rx_tid)
++ {
++ 	struct ath12k_hal_reo_cmd cmd = {};
+++	dma_addr_t paddr = rx_tid->qbuf.paddr_aligned;
+++	u32 off = ALIGN(rx_tid->qbuf.size, HAL_LINK_DESC_ALIGN);
++ 	int ret;
++ 
++-	cmd.addr_lo = lower_32_bits(rx_tid->qbuf.paddr_aligned);
++-	cmd.addr_hi = upper_32_bits(rx_tid->qbuf.paddr_aligned);
++-	/* HAL_REO_CMD_FLG_FLUSH_FWD_ALL_MPDUS - all pending MPDUs
++-	 *in the bitmap will be forwarded/flushed to REO output rings
+++	/* The 1K flush can leave extension segments in the REO cache.
+++	 * Queue their flushes first and request status on the base flush.
++ 	 */
+++	while (off > HAL_LINK_DESC_ALIGN) {
+++		off -= HAL_LINK_DESC_ALIGN;
+++		cmd.addr_lo = lower_32_bits(paddr + off);
+++		cmd.addr_hi = upper_32_bits(paddr + off);
+++		ret = ath12k_wifi7_dp_reo_cmd_send(ab, rx_tid,
+++						  HAL_REO_CMD_FLUSH_CACHE,
+++						  &cmd, NULL);
+++		if (ret)
+++			return ret;
+++	}
+++
+++	cmd.addr_lo = lower_32_bits(paddr);
+++	cmd.addr_hi = upper_32_bits(paddr);
++ 	cmd.flag = HAL_REO_CMD_FLG_NEED_STATUS |
++ 		   HAL_REO_CMD_FLG_FLUSH_FWD_ALL_MPDUS;
++-
++-	/* For all QoS TIDs (except NON_QOS), the driver allocates a maximum
++-	 * window size of 1024. In such cases, the driver can issue a single
++-	 * 1KB descriptor flush command instead of sending multiple 128-byte
++-	 * flush commands for each QoS TID, improving efficiency.
++-	 */
++-
++ 	if (rx_tid->tid != HAL_DESC_REO_NON_QOS_TID)
++ 		cmd.flag |= HAL_REO_CMD_FLG_FLUSH_QUEUE_1K_DESC;
++ 
++-	ret = ath12k_wifi7_dp_reo_cmd_send(ab, rx_tid,
++-					   HAL_REO_CMD_FLUSH_CACHE,
++-					   &cmd, ath12k_dp_reo_cmd_free);
++-	return ret;
+++	return ath12k_wifi7_dp_reo_cmd_send(ab, rx_tid,
+++					  HAL_REO_CMD_FLUSH_CACHE,
+++					  &cmd, ath12k_dp_reo_cmd_free);
++ }
++ 
++ int ath12k_wifi7_dp_rx_assign_reoq(struct ath12k_base *ab, struct ath12k_dp_peer *dp_peer,
+diff --git a/package/kernel/mac80211/patches/ath12k/319-wifi-ath12k-fix-truncated-tx-buffer-dma-address.patch b/package/kernel/mac80211/patches/ath12k/319-wifi-ath12k-fix-truncated-tx-buffer-dma-address.patch
+new file mode 100644
+index 00000000000..febdcdb22a3
+--- /dev/null
++++ b/package/kernel/mac80211/patches/ath12k/319-wifi-ath12k-fix-truncated-tx-buffer-dma-address.patch
+@@ -0,0 +1,38 @@
++From 979ecb88ed3528e08dd7f87b90b029374226ca84 Mon Sep 17 00:00:00 2001
++From: Baochen Qiang <baochen.qiang@oss.qualcomm.com>
++Date: Tue, 18 Aug 2026 10:03:41 +0800
++Subject: [PATCH] wifi: ath12k: fix truncated TX buffer DMA address in MSDU ext
++ descriptor
++
++ath12k_wifi7_hal_tx_cmd_ext_desc_setup() programs the low 32 bits of the
++TX buffer physical address into HAL_TX_MSDU_EXT_INFO0_BUF_PTR_LO but
++hardcodes the high bits field HAL_TX_MSDU_EXT_INFO1_BUF_PTR_HI to 0x0.
++
++dma_addr_t is 64-bit on platforms with CONFIG_ARCH_DMA_ADDR_T_64BIT, so
++whenever a TX buffer is mapped above the 4 GB boundary the upper bits of
++paddr are dropped and the firmware is handed a truncated address,
++leading to potential TX failures.
++
++Write the upper bits of paddr into BUF_PTR_HI to fix this issue.
++
++Issue found during code review, compile tested only.
++
++Fixes: d889913205cf ("wifi: ath12k: driver for Qualcomm Wi-Fi 7 devices")
++Signed-off-by: Baochen Qiang <baochen.qiang@oss.qualcomm.com>
++Reviewed-by: Rameshkumar Sundaram <rameshkumar.sundaram@oss.qualcomm.com>
++Link: https://patch.msgid.link/20260818-ath12k-truncated-tx-dma-addr-v1-1-ead978969371@oss.qualcomm.com
++Signed-off-by: Jeff Johnson <jeff.johnson@oss.qualcomm.com>
++
++[Backport to mac80211 backports 7.2. Adjust hunk context.]
++
++--- a/drivers/net/wireless/ath/ath12k/wifi7/dp_tx.c
+++++ b/drivers/net/wireless/ath/ath12k/wifi7/dp_tx.c
++@@ -20,7 +20,7 @@
++ {
++ 	tcl_ext_cmd->info0 = le32_encode_bits(ti->paddr,
++ 					      HAL_TX_MSDU_EXT_INFO0_BUF_PTR_LO);
++-	tcl_ext_cmd->info1 = le32_encode_bits(0x0,
+++	tcl_ext_cmd->info1 = le32_encode_bits((u64)ti->paddr >> HAL_ADDR_MSB_REG_SHIFT,
++ 					      HAL_TX_MSDU_EXT_INFO1_BUF_PTR_HI) |
++ 			       le32_encode_bits(ti->data_len,
++ 						HAL_TX_MSDU_EXT_INFO1_BUF_LEN);
+diff --git a/package/kernel/mac80211/patches/build/150-sysfs-backport.patch b/package/kernel/mac80211/patches/build/150-sysfs-backport.patch
+index 877040f6eae..1b095240532 100644
+--- a/package/kernel/mac80211/patches/build/150-sysfs-backport.patch
++++ b/package/kernel/mac80211/patches/build/150-sysfs-backport.patch
+@@ -4,7 +4,7 @@
+  #define WIPHY_PM_OPS NULL
+  #endif
+  
+-+#if LINUX_VERSION_IS_GEQ(7,0,0)
+++#if LINUX_VERSION_IS_GEQ(6,18,67)
+  static const struct ns_common *wiphy_namespace(const struct device *d)
+  {
+  	struct wiphy *wiphy = container_of(d, struct wiphy, dev);
+diff --git a/package/kernel/mac80211/patches/build/420-wext-netns-6.18.67.patch b/package/kernel/mac80211/patches/build/420-wext-netns-6.18.67.patch
+new file mode 100644
+index 00000000000..8dbefa44c86
+--- /dev/null
++++ b/package/kernel/mac80211/patches/build/420-wext-netns-6.18.67.patch
+@@ -0,0 +1,12 @@
++Match the per-network-namespace WEXT flush in Linux 6.18.67 net/wireless/core.c.
++--- a/net/wireless/core.c
+++++ b/net/wireless/core.c
++@@ -1864,7 +1864,7 @@
++ 		return NOTIFY_DONE;
++ 	}
++ 
++-	wireless_nlevent_flush();
+++	wireless_nlevent_flush(dev_net(dev));
++ 
++ 	return NOTIFY_OK;
++ }
+diff --git a/target/linux/generic/backport-6.18/500-v6.19-ksmbd-server-avoid-busy-polling-in-accept-loop.patch b/target/linux/generic/backport-6.18/500-v6.19-ksmbd-server-avoid-busy-polling-in-accept-loop.patch
+deleted file mode 100644
+index f31feb00472..00000000000
+--- a/target/linux/generic/backport-6.18/500-v6.19-ksmbd-server-avoid-busy-polling-in-accept-loop.patch
++++ /dev/null
+@@ -1,128 +0,0 @@
+-From 3316a8fc840d82fad5efcf76ad0ea3f76fdca209 Mon Sep 17 00:00:00 2001
+-From: Qingfang Deng <dqfext@gmail.com>
+-Date: Mon, 17 Nov 2025 16:59:00 +0800
+-Subject: [PATCH] ksmbd: server: avoid busy polling in accept loop
+-
+-The ksmbd listener thread was using busy waiting on a listening socket by
+-calling kernel_accept() with SOCK_NONBLOCK and retrying every 100ms on
+--EAGAIN. Since this thread is dedicated to accepting new connections,
+-there is no need for non-blocking mode.
+-
+-Switch to a blocking accept() call instead, allowing the thread to sleep
+-until a new connection arrives. This avoids unnecessary wakeups and CPU
+-usage. During teardown, call shutdown() on the listening socket so that
+-accept() returns -EINVAL and the thread exits cleanly.
+-
+-The socket release mutex is redundant because kthread_stop() blocks until
+-the listener thread returns, guaranteeing safe teardown ordering.
+-
+-Also remove sk_rcvtimeo and sk_sndtimeo assignments, which only caused
+-accept() to return -EAGAIN prematurely.
+-
+-Signed-off-by: Qingfang Deng <dqfext@gmail.com>
+-Reviewed-by: Stefan Metzmacher <metze@samba.org>
+-Acked-by: Namjae Jeon <linkinjeon@kernel.org>
+-Signed-off-by: Steve French <stfrench@microsoft.com>
+----
+- fs/smb/server/transport_tcp.c | 41 +++++------------------------------
+- 1 file changed, 6 insertions(+), 35 deletions(-)
+-
+---- a/fs/smb/server/transport_tcp.c
+-+++ b/fs/smb/server/transport_tcp.c
+-@@ -22,7 +22,6 @@ struct interface {
+- 	struct socket		*ksmbd_socket;
+- 	struct list_head	entry;
+- 	char			*name;
+--	struct mutex		sock_release_lock;
+- 	int			state;
+- };
+- 
+-@@ -57,19 +56,6 @@ static inline void ksmbd_tcp_reuseaddr(s
+- 	sock_set_reuseaddr(sock->sk);
+- }
+- 
+--static inline void ksmbd_tcp_rcv_timeout(struct socket *sock, s64 secs)
+--{
+--	if (secs && secs < MAX_SCHEDULE_TIMEOUT / HZ - 1)
+--		WRITE_ONCE(sock->sk->sk_rcvtimeo, secs * HZ);
+--	else
+--		WRITE_ONCE(sock->sk->sk_rcvtimeo, MAX_SCHEDULE_TIMEOUT);
+--}
+--
+--static inline void ksmbd_tcp_snd_timeout(struct socket *sock, s64 secs)
+--{
+--	sock_set_sndtimeo(sock->sk, secs);
+--}
+--
+- static struct tcp_transport *alloc_transport(struct socket *client_sk)
+- {
+- 	struct tcp_transport *t;
+-@@ -239,20 +225,14 @@ static int ksmbd_kthread_fn(void *p)
+- 	unsigned int max_ip_conns;
+- 
+- 	while (!kthread_should_stop()) {
+--		mutex_lock(&iface->sock_release_lock);
+- 		if (!iface->ksmbd_socket) {
+--			mutex_unlock(&iface->sock_release_lock);
+- 			break;
+- 		}
+--		ret = kernel_accept(iface->ksmbd_socket, &client_sk,
+--				    SOCK_NONBLOCK);
+--		mutex_unlock(&iface->sock_release_lock);
+--		if (ret) {
+--			if (ret == -EAGAIN)
+--				/* check for new connections every 100 msecs */
+--				schedule_timeout_interruptible(HZ / 10);
+-+		ret = kernel_accept(iface->ksmbd_socket, &client_sk, 0);
+-+		if (ret == -EINVAL)
+-+			break;
+-+		if (ret)
+- 			continue;
+--		}
+- 
+- 		if (!server_conf.max_ip_connections)
+- 			goto skip_max_ip_conns_limit;
+-@@ -472,10 +452,6 @@ static void tcp_destroy_socket(struct so
+- 	if (!ksmbd_socket)
+- 		return;
+- 
+--	/* set zero to timeout */
+--	ksmbd_tcp_rcv_timeout(ksmbd_socket, 0);
+--	ksmbd_tcp_snd_timeout(ksmbd_socket, 0);
+--
+- 	ret = kernel_sock_shutdown(ksmbd_socket, SHUT_RDWR);
+- 	if (ret)
+- 		pr_err("Failed to shutdown socket: %d\n", ret);
+-@@ -546,9 +522,6 @@ static int create_socket(struct interfac
+- 		goto out_error;
+- 	}
+- 
+--	ksmbd_socket->sk->sk_rcvtimeo = KSMBD_TCP_RECV_TIMEOUT;
+--	ksmbd_socket->sk->sk_sndtimeo = KSMBD_TCP_SEND_TIMEOUT;
+--
+- 	ret = kernel_listen(ksmbd_socket, KSMBD_SOCKET_BACKLOG);
+- 	if (ret) {
+- 		pr_err("Port listen() error: %d\n", ret);
+-@@ -627,12 +600,11 @@ static int ksmbd_netdev_event(struct not
+- 		if (iface && iface->state == IFACE_STATE_CONFIGURED) {
+- 			ksmbd_debug(CONN, "netdev-down event: netdev(%s) is going down\n",
+- 					iface->name);
+-+			kernel_sock_shutdown(iface->ksmbd_socket, SHUT_RDWR);
+- 			tcp_stop_kthread(iface->ksmbd_kthread);
+- 			iface->ksmbd_kthread = NULL;
+--			mutex_lock(&iface->sock_release_lock);
+--			tcp_destroy_socket(iface->ksmbd_socket);
+-+			sock_release(iface->ksmbd_socket);
+- 			iface->ksmbd_socket = NULL;
+--			mutex_unlock(&iface->sock_release_lock);
+- 
+- 			iface->state = IFACE_STATE_DOWN;
+- 			break;
+-@@ -695,7 +667,6 @@ static struct interface *alloc_iface(cha
+- 	iface->name = ifname;
+- 	iface->state = IFACE_STATE_DOWN;
+- 	list_add(&iface->entry, &iface_list);
+--	mutex_init(&iface->sock_release_lock);
+- 	return iface;
+- }
+- 
+diff --git a/target/linux/generic/backport-6.18/502-v7.3-smb-server-fix-signing-multi-iov-response.patch b/target/linux/generic/backport-6.18/502-v7.3-smb-server-fix-signing-multi-iov-response.patch
+index b34cd9b0240..28b2091c411 100644
+--- a/target/linux/generic/backport-6.18/502-v7.3-smb-server-fix-signing-multi-iov-response.patch
++++ b/target/linux/generic/backport-6.18/502-v7.3-smb-server-fix-signing-multi-iov-response.patch
+@@ -25,7 +25,7 @@ Signed-off-by: Steve French <stfrench@microsoft.com>
+ 
+ --- a/fs/smb/server/smb2pdu.c
+ +++ b/fs/smb/server/smb2pdu.c
+-@@ -9262,6 +9262,39 @@ int smb2_check_sign_req(struct ksmbd_wor
++@@ -9445,6 +9445,39 @@ int smb2_check_sign_req(struct ksmbd_wor
+  }
+  
+  /**
+@@ -65,7 +65,7 @@ Signed-off-by: Steve French <stfrench@microsoft.com>
+   * smb2_set_sign_rsp() - handler for rsp packet sign processing
+   * @work:   smb work containing notify command buffer
+   *
+-@@ -9271,18 +9304,13 @@ void smb2_set_sign_rsp(struct ksmbd_work
++@@ -9454,18 +9487,13 @@ void smb2_set_sign_rsp(struct ksmbd_work
+  	struct smb2_hdr *hdr;
+  	char signature[SMB2_HMACSHA256_SIZE];
+  	struct kvec *iov;
+@@ -86,7 +86,7 @@ Signed-off-by: Steve French <stfrench@microsoft.com>
+  
+  	ksmbd_sign_smb2_pdu(work->conn, work->sess->sess_key, iov, n_vec,
+  			    signature);
+-@@ -9361,7 +9389,7 @@ void smb3_set_sign_rsp(struct ksmbd_work
++@@ -9544,7 +9572,7 @@ void smb3_set_sign_rsp(struct ksmbd_work
+  	struct channel *chann;
+  	char signature[SMB2_CMACAES_SIZE];
+  	struct kvec *iov;
+@@ -95,7 +95,7 @@ Signed-off-by: Steve French <stfrench@microsoft.com>
+  	char *signing_key;
+  
+  	hdr = ksmbd_resp_buf_curr(work);
+-@@ -9383,12 +9411,7 @@ void smb3_set_sign_rsp(struct ksmbd_work
++@@ -9566,12 +9594,7 @@ void smb3_set_sign_rsp(struct ksmbd_work
+  	hdr->Flags |= SMB2_FLAGS_SIGNED;
+  	memset(hdr->Signature, 0, SMB2_SIGNATURE_SIZE);
+  
+diff --git a/target/linux/generic/backport-6.18/503-02-v7.3-ksmbd-keep-tcp-timers-alive-for-kernel-sockets.patch b/target/linux/generic/backport-6.18/503-02-v7.3-ksmbd-keep-tcp-timers-alive-for-kernel-sockets.patch
+index 0e83ee7eb83..8e6707d32ed 100644
+--- a/target/linux/generic/backport-6.18/503-02-v7.3-ksmbd-keep-tcp-timers-alive-for-kernel-sockets.patch
++++ b/target/linux/generic/backport-6.18/503-02-v7.3-ksmbd-keep-tcp-timers-alive-for-kernel-sockets.patch
+@@ -27,7 +27,7 @@ Signed-off-by: Namjae Jeon <linkinjeon@kernel.org>
+ 
+ --- a/fs/smb/server/transport_tcp.c
+ +++ b/fs/smb/server/transport_tcp.c
+-@@ -522,6 +522,12 @@ static int create_socket(struct interfac
++@@ -530,6 +530,12 @@ static int create_socket(struct interfac
+  		goto out_error;
+  	}
+  
+diff --git a/target/linux/generic/backport-6.18/504-v7.3-ksmbd-fix-listener-task-lifetime-on-netdev-events.patch b/target/linux/generic/backport-6.18/504-v7.3-ksmbd-fix-listener-task-lifetime-on-netdev-events.patch
+deleted file mode 100644
+index cccabc91dce..00000000000
+--- a/target/linux/generic/backport-6.18/504-v7.3-ksmbd-fix-listener-task-lifetime-on-netdev-events.patch
++++ /dev/null
+@@ -1,102 +0,0 @@
+-From a506290f59e1c6ce9ac0a13158640bb8fee93471 Mon Sep 17 00:00:00 2001
+-From: Namjae Jeon <linkinjeon@kernel.org>
+-Date: Fri, 28 Aug 2026 09:24:49 +0900
+-Subject: [PATCH] ksmbd: fix listener task lifetime on netdev events
+-
+-The listener thread exits when its listening socket is shutdown. The
+-netdevice notifier shuts down the socket before calling kthread_stop(), so
+-the task_struct can be freed before kthread_stop() gets its reference.
+-
+-Create the listener in a stopped state and hold an extra task_struct
+-reference until kthread_stop_put() completes. Also stop and release
+-listeners before freeing their interface records during TCP teardown.
+-
+-Fixes: 3316a8fc840d ("ksmbd: server: avoid busy polling in accept loop")
+-Reported-by: Farhad Alemi <farhad.alemi@berkeley.edu>
+-Signed-off-by: Namjae Jeon <linkinjeon@kernel.org>
+----
+- fs/smb/server/transport_tcp.c | 36 ++++++++++++++++++++++++++---------
+- 1 file changed, 27 insertions(+), 9 deletions(-)
+-
+---- a/fs/smb/server/transport_tcp.c
+-+++ b/fs/smb/server/transport_tcp.c
+-@@ -39,6 +39,7 @@ struct tcp_transport {
+- static const struct ksmbd_transport_ops ksmbd_tcp_transport_ops;
+- 
+- static void tcp_stop_kthread(struct task_struct *kthread);
+-+static void ksmbd_tcp_stop_listener(struct interface *iface);
+- static struct interface *alloc_iface(char *ifname);
+- static void ksmbd_tcp_disconnect(struct ksmbd_transport *t);
+- 
+-@@ -321,13 +322,20 @@ static int ksmbd_tcp_run_kthread(struct
+- 	int rc;
+- 	struct task_struct *kthread;
+- 
+--	kthread = kthread_run(ksmbd_kthread_fn, (void *)iface, "ksmbd-%s",
+--			      iface->name);
+-+	kthread = kthread_create(ksmbd_kthread_fn, (void *)iface, "ksmbd-%s",
+-+				 iface->name);
+- 	if (IS_ERR(kthread)) {
+- 		rc = PTR_ERR(kthread);
+- 		return rc;
+- 	}
+-+
+-+	/*
+-+	 * The listener can exit after its socket is shutdown, so keep the
+-+	 * task_struct alive until the caller has stopped it.
+-+	 */
+-+	get_task_struct(kthread);
+- 	iface->ksmbd_kthread = kthread;
+-+	wake_up_process(kthread);
+- 
+- 	return 0;
+- }
+-@@ -606,12 +614,7 @@ static int ksmbd_netdev_event(struct not
+- 		if (iface && iface->state == IFACE_STATE_CONFIGURED) {
+- 			ksmbd_debug(CONN, "netdev-down event: netdev(%s) is going down\n",
+- 					iface->name);
+--			kernel_sock_shutdown(iface->ksmbd_socket, SHUT_RDWR);
+--			tcp_stop_kthread(iface->ksmbd_kthread);
+--			iface->ksmbd_kthread = NULL;
+--			sock_release(iface->ksmbd_socket);
+--			iface->ksmbd_socket = NULL;
+--
+-+			ksmbd_tcp_stop_listener(iface);
+- 			iface->state = IFACE_STATE_DOWN;
+- 			break;
+- 		}
+-@@ -639,11 +642,25 @@ static void tcp_stop_kthread(struct task
+- 	if (!kthread)
+- 		return;
+- 
+--	ret = kthread_stop(kthread);
+-+	ret = kthread_stop_put(kthread);
+- 	if (ret)
+- 		pr_err("failed to stop forker thread\n");
+- }
+- 
+-+static void ksmbd_tcp_stop_listener(struct interface *iface)
+-+{
+-+	if (iface->ksmbd_socket)
+-+		kernel_sock_shutdown(iface->ksmbd_socket, SHUT_RDWR);
+-+
+-+	tcp_stop_kthread(iface->ksmbd_kthread);
+-+	iface->ksmbd_kthread = NULL;
+-+
+-+	if (iface->ksmbd_socket) {
+-+		sock_release(iface->ksmbd_socket);
+-+		iface->ksmbd_socket = NULL;
+-+	}
+-+}
+-+
+- void ksmbd_tcp_destroy(void)
+- {
+- 	struct interface *iface, *tmp;
+-@@ -651,6 +668,7 @@ void ksmbd_tcp_destroy(void)
+- 	unregister_netdevice_notifier(&ksmbd_netdev_notifier);
+- 
+- 	list_for_each_entry_safe(iface, tmp, &iface_list, entry) {
+-+		ksmbd_tcp_stop_listener(iface);
+- 		list_del(&iface->entry);
+- 		kfree(iface->name);
+- 		kfree(iface);
+diff --git a/target/linux/generic/backport-6.18/601-v7.1-net-add-netdev_from_priv-helper.patch b/target/linux/generic/backport-6.18/601-v7.1-net-add-netdev_from_priv-helper.patch
+index 5011e0567e3..a307b891939 100644
+--- a/target/linux/generic/backport-6.18/601-v7.1-net-add-netdev_from_priv-helper.patch
++++ b/target/linux/generic/backport-6.18/601-v7.1-net-add-netdev_from_priv-helper.patch
+@@ -15,7 +15,7 @@ Signed-off-by: Jakub Kicinski <kuba@kernel.org>
+ 
+ --- a/include/linux/netdevice.h
+ +++ b/include/linux/netdevice.h
+-@@ -2755,6 +2755,17 @@ static inline void *netdev_priv(const st
++@@ -2780,6 +2780,17 @@ static inline void *netdev_priv(const st
+  	return (void *)dev->priv;
+  }
+  
+diff --git a/target/linux/generic/backport-6.18/613-07-v6.19-net-dsa-b53-allow-VID-0-for-BCM5325-65.patch b/target/linux/generic/backport-6.18/613-07-v6.19-net-dsa-b53-allow-VID-0-for-BCM5325-65.patch
+index 7c6a63fc918..ad4f4074e33 100644
+--- a/target/linux/generic/backport-6.18/613-07-v6.19-net-dsa-b53-allow-VID-0-for-BCM5325-65.patch
++++ b/target/linux/generic/backport-6.18/613-07-v6.19-net-dsa-b53-allow-VID-0-for-BCM5325-65.patch
+@@ -20,7 +20,7 @@ Signed-off-by: Jakub Kicinski <kuba@kernel.org>
+ 
+ --- a/drivers/net/dsa/b53/b53_common.c
+ +++ b/drivers/net/dsa/b53/b53_common.c
+-@@ -852,10 +852,7 @@ static void b53_enable_stp(struct b53_de
++@@ -905,10 +905,7 @@ static void b53_enable_stp(struct b53_de
+  
+  static u16 b53_default_pvid(struct b53_device *dev)
+  {
+@@ -32,7 +32,7 @@ Signed-off-by: Jakub Kicinski <kuba@kernel.org>
+  }
+  
+  static bool b53_vlan_port_needs_forced_tagged(struct dsa_switch *ds, int port)
+-@@ -1679,9 +1676,6 @@ static int b53_vlan_prepare(struct dsa_s
++@@ -1749,9 +1746,6 @@ static int b53_vlan_prepare(struct dsa_s
+  {
+  	struct b53_device *dev = ds->priv;
+  
+diff --git a/target/linux/generic/backport-6.18/650-v7.2-net-pppoe-implement-GRO-GSO-support.patch b/target/linux/generic/backport-6.18/650-v7.2-net-pppoe-implement-GRO-GSO-support.patch
+index 35838db267e..7d8c2a420b3 100644
+--- a/target/linux/generic/backport-6.18/650-v7.2-net-pppoe-implement-GRO-GSO-support.patch
++++ b/target/linux/generic/backport-6.18/650-v7.2-net-pppoe-implement-GRO-GSO-support.patch
+@@ -41,7 +41,7 @@ Signed-off-by: Paolo Abeni <pabeni@redhat.com>
+  		goto drop;
+  
+  	ph = pppoe_hdr(skb);
+-@@ -1177,6 +1178,160 @@ static struct pernet_operations pppoe_ne
++@@ -1185,6 +1186,160 @@ static struct pernet_operations pppoe_ne
+  	.size = sizeof(struct pppoe_net),
+  };
+  
+@@ -202,7 +202,7 @@ Signed-off-by: Paolo Abeni <pabeni@redhat.com>
+  static int __init pppoe_init(void)
+  {
+  	int err;
+-@@ -1193,6 +1348,8 @@ static int __init pppoe_init(void)
++@@ -1201,6 +1356,8 @@ static int __init pppoe_init(void)
+  	if (err)
+  		goto out_unregister_pppoe_proto;
+  
+@@ -211,7 +211,7 @@ Signed-off-by: Paolo Abeni <pabeni@redhat.com>
+  	dev_add_pack(&pppoes_ptype);
+  	dev_add_pack(&pppoed_ptype);
+  	register_netdevice_notifier(&pppoe_notifier);
+-@@ -1212,6 +1369,8 @@ static void __exit pppoe_exit(void)
++@@ -1220,6 +1377,8 @@ static void __exit pppoe_exit(void)
+  	unregister_netdevice_notifier(&pppoe_notifier);
+  	dev_remove_pack(&pppoed_ptype);
+  	dev_remove_pack(&pppoes_ptype);
+@@ -222,7 +222,7 @@ Signed-off-by: Paolo Abeni <pabeni@redhat.com>
+  	unregister_pernet_device(&pppoe_net_ops);
+ --- a/net/ipv4/af_inet.c
+ +++ b/net/ipv4/af_inet.c
+-@@ -1529,6 +1529,7 @@ out:
++@@ -1526,6 +1526,7 @@ out:
+  
+  	return pp;
+  }
+@@ -230,7 +230,7 @@ Signed-off-by: Paolo Abeni <pabeni@redhat.com>
+  
+  static struct sk_buff *ipip_gro_receive(struct list_head *head,
+  					struct sk_buff *skb)
+-@@ -1614,6 +1615,7 @@ int inet_gro_complete(struct sk_buff *sk
++@@ -1611,6 +1612,7 @@ int inet_gro_complete(struct sk_buff *sk
+  out:
+  	return err;
+  }
+@@ -240,7 +240,7 @@ Signed-off-by: Paolo Abeni <pabeni@redhat.com>
+  {
+ --- a/net/ipv6/ip6_offload.c
+ +++ b/net/ipv6/ip6_offload.c
+-@@ -310,6 +310,7 @@ out:
++@@ -318,6 +318,7 @@ out:
+  
+  	return pp;
+  }
+@@ -248,7 +248,7 @@ Signed-off-by: Paolo Abeni <pabeni@redhat.com>
+  
+  static struct sk_buff *sit_ip6ip6_gro_receive(struct list_head *head,
+  					      struct sk_buff *skb)
+-@@ -391,6 +392,7 @@ INDIRECT_CALLABLE_SCOPE int ipv6_gro_com
++@@ -399,6 +400,7 @@ INDIRECT_CALLABLE_SCOPE int ipv6_gro_com
+  out:
+  	return err;
+  }
+diff --git a/target/linux/generic/backport-6.18/706-01-v7.3-net-pass-net_device_path_ctx-to-dev_fill_forward_path.patch b/target/linux/generic/backport-6.18/706-01-v7.3-net-pass-net_device_path_ctx-to-dev_fill_forward_path.patch
+index 4a964e84ca2..71c50fd7b6c 100644
+--- a/target/linux/generic/backport-6.18/706-01-v7.3-net-pass-net_device_path_ctx-to-dev_fill_forward_path.patch
++++ b/target/linux/generic/backport-6.18/706-01-v7.3-net-pass-net_device_path_ctx-to-dev_fill_forward_path.patch
+@@ -78,7 +78,7 @@ Signed-off-by: Pablo Neira Ayuso <pablo@netfilter.org>
+  		return err;
+ --- a/include/linux/netdevice.h
+ +++ b/include/linux/netdevice.h
+-@@ -3360,7 +3360,7 @@ void dev_remove_offload(struct packet_of
++@@ -3385,7 +3385,7 @@ void dev_remove_offload(struct packet_of
+  
+  int dev_get_iflink(const struct net_device *dev);
+  int dev_fill_metadata_dst(struct net_device *dev, struct sk_buff *skb);
+diff --git a/target/linux/generic/backport-6.18/706-02-v7.3-netfilter-flowtable-restore-ieee80211-forward-path.patch b/target/linux/generic/backport-6.18/706-02-v7.3-netfilter-flowtable-restore-ieee80211-forward-path.patch
+index 4e5e1181dfa..4763a9c4efd 100644
+--- a/target/linux/generic/backport-6.18/706-02-v7.3-netfilter-flowtable-restore-ieee80211-forward-path.patch
++++ b/target/linux/generic/backport-6.18/706-02-v7.3-netfilter-flowtable-restore-ieee80211-forward-path.patch
+@@ -34,7 +34,7 @@ Signed-off-by: Pablo Neira Ayuso <pablo@netfilter.org>
+ 
+ --- a/include/linux/netdevice.h
+ +++ b/include/linux/netdevice.h
+-@@ -878,6 +878,7 @@ enum net_device_path_type {
++@@ -880,6 +880,7 @@ enum net_device_path_type {
+  	DEV_PATH_PPPOE,
+  	DEV_PATH_DSA,
+  	DEV_PATH_MTK_WDMA,
+@@ -42,7 +42,7 @@ Signed-off-by: Pablo Neira Ayuso <pablo@netfilter.org>
+  };
+  
+  struct net_device_path {
+-@@ -930,6 +931,8 @@ struct net_device_path_ctx {
++@@ -932,6 +933,8 @@ struct net_device_path_ctx {
+  		u16		id;
+  		__be16		proto;
+  	} vlan[NET_DEVICE_PATH_VLAN_MAX];
+diff --git a/target/linux/generic/backport-6.18/706-04-v7.3-netfilter-flowtable-use-the-vlan-id-not-the-full-tci.patch b/target/linux/generic/backport-6.18/706-04-v7.3-netfilter-flowtable-use-the-vlan-id-not-the-full-tci.patch
+deleted file mode 100644
+index 4424f7e1ae9..00000000000
+--- a/target/linux/generic/backport-6.18/706-04-v7.3-netfilter-flowtable-use-the-vlan-id-not-the-full-tci.patch
++++ /dev/null
+@@ -1,56 +0,0 @@
+-From c203ecf905745d979de5df28fa657121f2e9342d Mon Sep 17 00:00:00 2001
+-From: Shuangfeng He <huangya90@gmail.com>
+-Date: Fri, 2 Oct 2026 16:42:53 +0800
+-Subject: [PATCH] netfilter: flowtable: use the vlan id, not the full tci, in
+- the tuple key
+-
+-nf_flow_tuple_encap() stores the skb vlan tag in the encap tuple id
+-using skb_vlan_tag_get(), which returns the unmasked TCI including
+-the 3 PCP priority bits. The flowtable entry, however, is programmed
+-by nf_dev_path_info() with vlan_dev_vlan_id(), a plain 12-bit VID.
+-
+-When a NIC delivers RX vlan offload skbs with a non-zero priority
+-(an RTL9617C EPON ONU was observed handing over vid 818 skbs with
+-tci 0x6332, PCP 3), the runtime lookup key never matches the
+-programmed entry, so every packet misses the flow table and
+-software flow offload is silently defeated.
+-
+-Mask both parse sites to the 12-bit VID so the lookup key matches
+-for any priority. The in-header variant has the same problem for
+-frames received with PCP != 0 on a non-offload path.
+-
+-The egress side is unaffected: nf_flow_encap_push() restores tags
+-from the programmed tuple id, which never carried priority bits.
+-
+-Measured on an RTL9617C ONU (PPPoE over VLAN 818 WAN, NATed 6-flow
+-download over a 1G EPON line), before -> after:
+-
+-  download throughput      377 Mbps -> 936 Mbps
+-  CPU0 %soft at that rate    91.5%  ->  70.9%
+-
+-Fixes: 4cd91f7c290f ("netfilter: flowtable: add vlan support")
+-Signed-off-by: Shuangfeng He <huangya90@gmail.com>
+-Signed-off-by: Pablo Neira Ayuso <pablo@netfilter.org>
+----
+- net/netfilter/nf_flow_table_ip.c | 4 ++--
+- 1 file changed, 2 insertions(+), 2 deletions(-)
+-
+---- a/net/netfilter/nf_flow_table_ip.c
+-+++ b/net/netfilter/nf_flow_table_ip.c
+-@@ -150,14 +150,14 @@ static void nf_flow_tuple_encap(struct s
+- 	int i = 0;
+- 
+- 	if (skb_vlan_tag_present(skb)) {
+--		tuple->encap[i].id = skb_vlan_tag_get(skb);
+-+		tuple->encap[i].id = skb_vlan_tag_get_id(skb);
+- 		tuple->encap[i].proto = skb->vlan_proto;
+- 		i++;
+- 	}
+- 	switch (skb->protocol) {
+- 	case htons(ETH_P_8021Q):
+- 		veth = (struct vlan_ethhdr *)skb_mac_header(skb);
+--		tuple->encap[i].id = ntohs(veth->h_vlan_TCI);
+-+		tuple->encap[i].id = ntohs(veth->h_vlan_TCI) & VLAN_VID_MASK;
+- 		tuple->encap[i].proto = skb->protocol;
+- 		break;
+- 	case htons(ETH_P_PPP_SES):
+diff --git a/target/linux/generic/backport-6.18/782-v7.0-net-dsa-eliminate-local-type-for-tc-policers.patch b/target/linux/generic/backport-6.18/782-v7.0-net-dsa-eliminate-local-type-for-tc-policers.patch
+index 8368d8b4d73..b42d1415ff9 100644
+--- a/target/linux/generic/backport-6.18/782-v7.0-net-dsa-eliminate-local-type-for-tc-policers.patch
++++ b/target/linux/generic/backport-6.18/782-v7.0-net-dsa-eliminate-local-type-for-tc-policers.patch
+@@ -35,7 +35,7 @@ Signed-off-by: Paolo Abeni <pabeni@redhat.com>
+ 
+ --- a/drivers/net/dsa/ocelot/felix.c
+ +++ b/drivers/net/dsa/ocelot/felix.c
+-@@ -1984,11 +1984,11 @@ static int felix_cls_flower_stats(struct
++@@ -1995,11 +1995,11 @@ static int felix_cls_flower_stats(struct
+  }
+  
+  static int felix_port_policer_add(struct dsa_switch *ds, int port,
+diff --git a/target/linux/generic/backport-6.18/783-v7.2-net-dsa-pass-extack-to-dsa_switch_ops-port_policer_.patch b/target/linux/generic/backport-6.18/783-v7.2-net-dsa-pass-extack-to-dsa_switch_ops-port_policer_.patch
+index 2673cf0df8e..8f3ebcaad81 100644
+--- a/target/linux/generic/backport-6.18/783-v7.2-net-dsa-pass-extack-to-dsa_switch_ops-port_policer_.patch
++++ b/target/linux/generic/backport-6.18/783-v7.2-net-dsa-pass-extack-to-dsa_switch_ops-port_policer_.patch
+@@ -22,7 +22,7 @@ Signed-off-by: Jakub Kicinski <kuba@kernel.org>
+ 
+ --- a/drivers/net/dsa/ocelot/felix.c
+ +++ b/drivers/net/dsa/ocelot/felix.c
+-@@ -1984,7 +1984,8 @@ static int felix_cls_flower_stats(struct
++@@ -1995,7 +1995,8 @@ static int felix_cls_flower_stats(struct
+  }
+  
+  static int felix_port_policer_add(struct dsa_switch *ds, int port,
+diff --git a/target/linux/generic/backport-6.18/800-01-v7.3-net-phy-c45-add-genphy_c45_pma_soft_reset.patch b/target/linux/generic/backport-6.18/800-01-v7.3-net-phy-c45-add-genphy_c45_pma_soft_reset.patch
+index 208bb3714a8..1cfb0cae672 100644
+--- a/target/linux/generic/backport-6.18/800-01-v7.3-net-phy-c45-add-genphy_c45_pma_soft_reset.patch
++++ b/target/linux/generic/backport-6.18/800-01-v7.3-net-phy-c45-add-genphy_c45_pma_soft_reset.patch
+@@ -16,7 +16,7 @@ Signed-off-by: Jakub Kicinski <kuba@kernel.org>
+ 
+ --- a/drivers/net/phy/phy-c45.c
+ +++ b/drivers/net/phy/phy-c45.c
+-@@ -384,6 +384,28 @@ int genphy_c45_check_and_restart_aneg(st
++@@ -420,6 +420,28 @@ int genphy_c45_check_and_restart_aneg(st
+  EXPORT_SYMBOL_GPL(genphy_c45_check_and_restart_aneg);
+  
+  /**
+diff --git a/target/linux/generic/backport-6.18/800-02-v7.3-net-phy-c45-add-setup-and-read-master-slave-helpers.patch b/target/linux/generic/backport-6.18/800-02-v7.3-net-phy-c45-add-setup-and-read-master-slave-helpers.patch
+index bf4f932f73c..6a8597e3883 100644
+--- a/target/linux/generic/backport-6.18/800-02-v7.3-net-phy-c45-add-setup-and-read-master-slave-helpers.patch
++++ b/target/linux/generic/backport-6.18/800-02-v7.3-net-phy-c45-add-setup-and-read-master-slave-helpers.patch
+@@ -18,7 +18,7 @@ Signed-off-by: Jakub Kicinski <kuba@kernel.org>
+ 
+ --- a/drivers/net/phy/phy-c45.c
+ +++ b/drivers/net/phy/phy-c45.c
+-@@ -406,6 +406,97 @@ int genphy_c45_pma_soft_reset(struct phy
++@@ -442,6 +442,97 @@ int genphy_c45_pma_soft_reset(struct phy
+  EXPORT_SYMBOL_GPL(genphy_c45_pma_soft_reset);
+  
+  /**
+@@ -116,7 +116,7 @@ Signed-off-by: Jakub Kicinski <kuba@kernel.org>
+   * genphy_c45_aneg_done - return auto-negotiation complete status
+   * @phydev: target phy_device struct
+   *
+-@@ -1213,6 +1304,10 @@ int genphy_c45_read_status(struct phy_de
++@@ -1249,6 +1340,10 @@ int genphy_c45_read_status(struct phy_de
+  			ret = genphy_c45_baset1_read_status(phydev);
+  			if (ret < 0)
+  				return ret;
+@@ -127,7 +127,7 @@ Signed-off-by: Jakub Kicinski <kuba@kernel.org>
+  		}
+  
+  		phy_resolve_aneg_linkmode(phydev);
+-@@ -1246,6 +1341,14 @@ int genphy_c45_config_aneg(struct phy_de
++@@ -1282,6 +1377,14 @@ int genphy_c45_config_aneg(struct phy_de
+  	if (ret > 0)
+  		changed = true;
+  
+diff --git a/target/linux/generic/backport-6.18/802-01-v7.4-net-usb-lan78xx-register-the-PHY-interrupt-with-the-.patch b/target/linux/generic/backport-6.18/802-01-v7.4-net-usb-lan78xx-register-the-PHY-interrupt-with-the-.patch
+index ce894d4f49b..ce2fadf5333 100644
+--- a/target/linux/generic/backport-6.18/802-01-v7.4-net-usb-lan78xx-register-the-PHY-interrupt-with-the-.patch
++++ b/target/linux/generic/backport-6.18/802-01-v7.4-net-usb-lan78xx-register-the-PHY-interrupt-with-the-.patch
+@@ -30,7 +30,7 @@ Signed-off-by: Jakub Kicinski <kuba@kernel.org>
+ 
+ --- a/drivers/net/usb/lan78xx.c
+ +++ b/drivers/net/usb/lan78xx.c
+-@@ -2897,6 +2897,7 @@ static int lan78xx_phy_init(struct lan78
++@@ -2909,6 +2909,7 @@ static int lan78xx_phy_init(struct lan78
+  		phydev->irq = dev->domain_data.phyirq;
+  	else
+  		phydev->irq = PHY_POLL;
+diff --git a/target/linux/generic/backport-6.18/932-v7.1-crypto-tcrypt-clamp-num_mb-to-avoid-divide-by-zero.patch b/target/linux/generic/backport-6.18/932-v7.1-crypto-tcrypt-clamp-num_mb-to-avoid-divide-by-zero.patch
+index 500b006ff8e..b9e3196c5d4 100644
+--- a/target/linux/generic/backport-6.18/932-v7.1-crypto-tcrypt-clamp-num_mb-to-avoid-divide-by-zero.patch
++++ b/target/linux/generic/backport-6.18/932-v7.1-crypto-tcrypt-clamp-num_mb-to-avoid-divide-by-zero.patch
+@@ -22,7 +22,7 @@ Signed-off-by: Herbert Xu <herbert@gondor.apana.org.au>
+ 
+ --- a/crypto/tcrypt.c
+ +++ b/crypto/tcrypt.c
+-@@ -2820,6 +2820,11 @@ static int __init tcrypt_mod_init(void)
++@@ -2840,6 +2840,11 @@ static int __init tcrypt_mod_init(void)
+  			goto err_free_tv;
+  	}
+  
+diff --git a/target/linux/generic/backport-6.18/933-v7.1-crypto-tcrypt-stop-ahash-speed-tests-when-setkey-fai.patch b/target/linux/generic/backport-6.18/933-v7.1-crypto-tcrypt-stop-ahash-speed-tests-when-setkey-fai.patch
+index 2d1ef0aa527..b99a556142b 100644
+--- a/target/linux/generic/backport-6.18/933-v7.1-crypto-tcrypt-stop-ahash-speed-tests-when-setkey-fai.patch
++++ b/target/linux/generic/backport-6.18/933-v7.1-crypto-tcrypt-stop-ahash-speed-tests-when-setkey-fai.patch
+@@ -17,7 +17,7 @@ Signed-off-by: Herbert Xu <herbert@gondor.apana.org.au>
+ 
+ --- a/crypto/tcrypt.c
+ +++ b/crypto/tcrypt.c
+-@@ -911,8 +911,14 @@ static void test_ahash_speed_common(cons
++@@ -929,8 +929,14 @@ static void test_ahash_speed_common(cons
+  			break;
+  		}
+  
+diff --git a/target/linux/generic/config-6.18 b/target/linux/generic/config-6.18
+index d0cf2ac8601..77c77ecdd3c 100644
+--- a/target/linux/generic/config-6.18
++++ b/target/linux/generic/config-6.18
+@@ -5735,6 +5735,7 @@ CONFIG_RTC_DRV_CMOS=y
+ # CONFIG_RTC_DRV_ZYNQMP is not set
+ CONFIG_RTC_HCTOSYS=y
+ CONFIG_RTC_HCTOSYS_DEVICE="rtc0"
++# CONFIG_RTC_HCTOSYS_TIME32_LIMIT is not set
+ CONFIG_RTC_INTF_DEV=y
+ # CONFIG_RTC_INTF_DEV_UIE_EMUL is not set
+ CONFIG_RTC_INTF_PROC=y
+diff --git a/target/linux/generic/hack-6.18/200-tools_portability.patch b/target/linux/generic/hack-6.18/200-tools_portability.patch
+index b682312f717..aa5a3641248 100644
+--- a/target/linux/generic/hack-6.18/200-tools_portability.patch
++++ b/target/linux/generic/hack-6.18/200-tools_portability.patch
+@@ -27,7 +27,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
+  # sysroots and flags or to avoid the GCC call in pure Clang builds.
+ --- a/tools/include/linux/types.h
+ +++ b/tools/include/linux/types.h
+-@@ -58,6 +58,7 @@ typedef unsigned long long	ullong;
++@@ -63,6 +63,7 @@ typedef unsigned long long	ullong;
+  #define __user
+  #endif
+  #define __must_check
+diff --git a/target/linux/generic/hack-6.18/205-kconfig-abort-configuration-on-unset-symbol.patch b/target/linux/generic/hack-6.18/205-kconfig-abort-configuration-on-unset-symbol.patch
+index 780320e5126..a4f3d48f717 100644
+--- a/target/linux/generic/hack-6.18/205-kconfig-abort-configuration-on-unset-symbol.patch
++++ b/target/linux/generic/hack-6.18/205-kconfig-abort-configuration-on-unset-symbol.patch
+@@ -19,7 +19,7 @@ Signed-off-by: David Bauer <mail@david-bauer.net>
+ 
+ --- a/scripts/kconfig/conf.c
+ +++ b/scripts/kconfig/conf.c
+-@@ -310,6 +310,9 @@ static int conf_askvalue(struct symbol *
++@@ -324,6 +324,9 @@ static int conf_askvalue(struct symbol *
+  		}
+  		/* fall through */
+  	default:
+@@ -29,7 +29,7 @@ Signed-off-by: David Bauer <mail@david-bauer.net>
+  		fflush(stdout);
+  		xfgets(line, sizeof(line), stdin);
+  		break;
+-@@ -485,6 +488,9 @@ static void conf_choice(struct menu *men
++@@ -502,6 +505,9 @@ static void conf_choice(struct menu *men
+  			}
+  			/* fall through */
+  		case oldaskconfig:
+diff --git a/target/linux/generic/hack-6.18/253-ksmbd-config.patch b/target/linux/generic/hack-6.18/253-ksmbd-config.patch
+index 634d1182dbe..98629ff7793 100644
+--- a/target/linux/generic/hack-6.18/253-ksmbd-config.patch
++++ b/target/linux/generic/hack-6.18/253-ksmbd-config.patch
+@@ -10,7 +10,7 @@ Subject: [PATCH] Kconfig: add tristate for OID and ASNI string
+ 
+ --- a/init/Kconfig
+ +++ b/init/Kconfig
+-@@ -2200,7 +2200,7 @@ config PADATA
++@@ -2206,7 +2206,7 @@ config PADATA
+  	bool
+  
+  config ASN1
+diff --git a/target/linux/generic/hack-6.18/402-mtd-blktrans-call-add-disks-after-mtd-device.patch b/target/linux/generic/hack-6.18/402-mtd-blktrans-call-add-disks-after-mtd-device.patch
+index e4834ad16e5..972300ecfe5 100644
+--- a/target/linux/generic/hack-6.18/402-mtd-blktrans-call-add-disks-after-mtd-device.patch
++++ b/target/linux/generic/hack-6.18/402-mtd-blktrans-call-add-disks-after-mtd-device.patch
+@@ -25,7 +25,7 @@ Signed-off-by: Daniel Golle <daniel@makrotopia.org>
+ 
+ --- a/drivers/mtd/mtd_blkdevs.c
+ +++ b/drivers/mtd/mtd_blkdevs.c
+-@@ -379,19 +379,8 @@ int add_mtd_blktrans_dev(struct mtd_blkt
++@@ -384,19 +384,8 @@ int add_mtd_blktrans_dev(struct mtd_blkt
+  	if (new->readonly)
+  		set_disk_ro(gd, 1);
+  
+@@ -45,7 +45,7 @@ Signed-off-by: Daniel Golle <daniel@makrotopia.org>
+  out_free_tag_set:
+  	blk_mq_free_tag_set(new->tag_set);
+  out_kfree_tag_set:
+-@@ -401,6 +390,35 @@ out_list_del:
++@@ -406,6 +395,35 @@ out_list_del:
+  	return ret;
+  }
+  
+@@ -91,7 +91,7 @@ Signed-off-by: Daniel Golle <daniel@makrotopia.org>
+  
+  #include "mtdcore.h"
+  
+-@@ -1177,6 +1178,8 @@ int mtd_device_parse_register(struct mtd
++@@ -1178,6 +1179,8 @@ int mtd_device_parse_register(struct mtd
+  		register_reboot_notifier(&mtd->reboot_notifier);
+  	}
+  
+diff --git a/target/linux/generic/hack-6.18/650-netfilter-add-xt_FLOWOFFLOAD-target.patch b/target/linux/generic/hack-6.18/650-netfilter-add-xt_FLOWOFFLOAD-target.patch
+index eeb6db04625..fd597926668 100644
+--- a/target/linux/generic/hack-6.18/650-netfilter-add-xt_FLOWOFFLOAD-target.patch
++++ b/target/linux/generic/hack-6.18/650-netfilter-add-xt_FLOWOFFLOAD-target.patch
+@@ -105,7 +105,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
+  		      void (*iter)(struct nf_flowtable *flowtable,
+  				   struct flow_offload *flow, void *data),
+  		      void *data)
+-@@ -641,6 +639,7 @@ static void nf_flow_offload_gc_step(stru
++@@ -642,6 +640,7 @@ static void nf_flow_offload_gc_step(stru
+  		nf_flow_offload_stats(flow_table, flow);
+  	}
+  }
+diff --git a/target/linux/generic/hack-6.18/661-kernel-ct-size-the-hashtable-more-adequately.patch b/target/linux/generic/hack-6.18/661-kernel-ct-size-the-hashtable-more-adequately.patch
+index a3fe0e0d9fc..6343fbf4e68 100644
+--- a/target/linux/generic/hack-6.18/661-kernel-ct-size-the-hashtable-more-adequately.patch
++++ b/target/linux/generic/hack-6.18/661-kernel-ct-size-the-hashtable-more-adequately.patch
+@@ -14,7 +14,7 @@ Signed-off-by: Rui Salvaterra <rsalvaterra@gmail.com>
+ 
+ --- a/net/netfilter/nf_conntrack_core.c
+ +++ b/net/netfilter/nf_conntrack_core.c
+-@@ -2633,7 +2633,7 @@ int nf_conntrack_init_start(void)
++@@ -2638,7 +2638,7 @@ int nf_conntrack_init_start(void)
+  
+  	if (!nf_conntrack_htable_size) {
+  		nf_conntrack_htable_size
+diff --git a/target/linux/generic/hack-6.18/721-net-add-packet-mangeling.patch b/target/linux/generic/hack-6.18/721-net-add-packet-mangeling.patch
+index 5dc1baa0ae4..b6ad70af6f6 100644
+--- a/target/linux/generic/hack-6.18/721-net-add-packet-mangeling.patch
++++ b/target/linux/generic/hack-6.18/721-net-add-packet-mangeling.patch
+@@ -19,7 +19,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
+ 
+ --- a/include/linux/netdevice.h
+ +++ b/include/linux/netdevice.h
+-@@ -1750,6 +1750,7 @@ enum netdev_priv_flags {
++@@ -1766,6 +1766,7 @@ enum netdev_priv_flags {
+  	IFF_L3MDEV_RX_HANDLER		= 1<<29,
+  	IFF_NO_ADDRCONF			= BIT_ULL(30),
+  	IFF_TX_SKB_NO_LINEAR		= BIT_ULL(31),
+@@ -27,7 +27,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
+  };
+  
+  /* Specifies the type of the struct net_device::ml_priv pointer */
+-@@ -2252,6 +2253,11 @@ struct net_device {
++@@ -2270,6 +2271,11 @@ struct net_device {
+  	const struct tlsdev_ops *tlsdev_ops;
+  #endif
+  
+@@ -39,7 +39,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
+  	unsigned int		operstate;
+  	unsigned char		link_mode;
+  
+-@@ -2328,6 +2334,10 @@ struct net_device {
++@@ -2348,6 +2354,10 @@ struct net_device {
+  	struct psp_dev __rcu	*psp_dev;
+  #endif
+  
+@@ -52,7 +52,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
+   */
+ --- a/include/linux/skbuff.h
+ +++ b/include/linux/skbuff.h
+-@@ -3347,6 +3347,10 @@ static inline int pskb_trim(struct sk_bu
++@@ -3349,6 +3349,10 @@ static inline int pskb_trim(struct sk_bu
+  	return (len < skb->len) ? __pskb_trim(skb, len) : 0;
+  }
+  
+@@ -63,7 +63,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
+  /**
+   *	pskb_trim_unique - remove end from a paged unique (not cloned) buffer
+   *	@skb: buffer to alter
+-@@ -3512,16 +3516,6 @@ static inline struct sk_buff *dev_alloc_
++@@ -3514,16 +3518,6 @@ static inline struct sk_buff *dev_alloc_
+  }
+  
+  
+@@ -97,7 +97,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
+  	help
+ --- a/net/core/dev.c
+ +++ b/net/core/dev.c
+-@@ -3889,6 +3889,11 @@ static int xmit_one(struct sk_buff *skb,
++@@ -3897,6 +3897,11 @@ static int xmit_one(struct sk_buff *skb,
+  	if (dev_nit_active_rcu(dev))
+  		dev_queue_xmit_nit(skb, dev);
+  
+diff --git a/target/linux/generic/hack-6.18/901-debloat_sock_diag.patch b/target/linux/generic/hack-6.18/901-debloat_sock_diag.patch
+index fba8d74a6b2..3d211172ebd 100644
+--- a/target/linux/generic/hack-6.18/901-debloat_sock_diag.patch
++++ b/target/linux/generic/hack-6.18/901-debloat_sock_diag.patch
+@@ -83,7 +83,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
+  INDIRECT_CALLABLE_DECLARE(struct dst_entry *ip6_dst_check(struct dst_entry *,
+  							  u32));
+  INDIRECT_CALLABLE_DECLARE(struct dst_entry *ipv4_dst_check(struct dst_entry *,
+-@@ -2403,9 +2420,11 @@ static void __sk_free(struct sock *sk)
++@@ -2404,9 +2421,11 @@ static void __sk_free(struct sock *sk)
+  	if (likely(sk->sk_net_refcnt))
+  		sock_inuse_add(sock_net(sk), -1);
+  
+diff --git a/target/linux/generic/hack-6.18/902-debloat_proc.patch b/target/linux/generic/hack-6.18/902-debloat_proc.patch
+index 113abdfa2f8..b22c44f0dd9 100644
+--- a/target/linux/generic/hack-6.18/902-debloat_proc.patch
++++ b/target/linux/generic/hack-6.18/902-debloat_proc.patch
+@@ -331,7 +331,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
+  
+ --- a/net/core/sock.c
+ +++ b/net/core/sock.c
+-@@ -4362,6 +4362,8 @@ static __net_initdata struct pernet_oper
++@@ -4361,6 +4361,8 @@ static __net_initdata struct pernet_oper
+  
+  static int __init proto_init(void)
+  {
+@@ -342,7 +342,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
+  
+ --- a/net/ipv4/fib_trie.c
+ +++ b/net/ipv4/fib_trie.c
+-@@ -3012,11 +3012,13 @@ static const struct seq_operations fib_r
++@@ -3024,11 +3024,13 @@ static const struct seq_operations fib_r
+  
+  int __net_init fib_proc_init(struct net *net)
+  {
+@@ -358,7 +358,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
+  			fib_triestat_seq_show, NULL))
+  		goto out2;
+  
+-@@ -3027,17 +3029,21 @@ int __net_init fib_proc_init(struct net
++@@ -3039,17 +3041,21 @@ int __net_init fib_proc_init(struct net
+  	return 0;
+  
+  out3:
+@@ -409,7 +409,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
+  
+ --- a/net/ipv4/inet_timewait_sock.c
+ +++ b/net/ipv4/inet_timewait_sock.c
+-@@ -301,7 +301,7 @@ void __inet_twsk_schedule(struct inet_ti
++@@ -303,7 +303,7 @@ void __inet_twsk_schedule(struct inet_ti
+  	 */
+  
+  	if (!rearm) {
+diff --git a/target/linux/generic/hack-6.18/904-debloat_dma_buf.patch b/target/linux/generic/hack-6.18/904-debloat_dma_buf.patch
+index 9f1d7267ca4..757ae876fec 100644
+--- a/target/linux/generic/hack-6.18/904-debloat_dma_buf.patch
++++ b/target/linux/generic/hack-6.18/904-debloat_dma_buf.patch
+@@ -67,7 +67,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
+ +MODULE_LICENSE("GPL");
+ --- a/kernel/sched/core.c
+ +++ b/kernel/sched/core.c
+-@@ -4445,6 +4445,7 @@ int wake_up_state(struct task_struct *p,
++@@ -4423,6 +4423,7 @@ int wake_up_state(struct task_struct *p,
+  {
+  	return try_to_wake_up(p, state, 0);
+  }
+diff --git a/target/linux/generic/hack-6.18/911-kobject_add_broadcast_uevent.patch b/target/linux/generic/hack-6.18/911-kobject_add_broadcast_uevent.patch
+index df160baff60..ffce7b2d570 100644
+--- a/target/linux/generic/hack-6.18/911-kobject_add_broadcast_uevent.patch
++++ b/target/linux/generic/hack-6.18/911-kobject_add_broadcast_uevent.patch
+@@ -30,7 +30,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
+  #endif /* _KOBJECT_H_ */
+ --- a/lib/kobject_uevent.c
+ +++ b/lib/kobject_uevent.c
+-@@ -699,6 +699,43 @@ int add_uevent_var(struct kobj_uevent_en
++@@ -702,6 +702,43 @@ int add_uevent_var(struct kobj_uevent_en
+  EXPORT_SYMBOL_GPL(add_uevent_var);
+  
+  #if defined(CONFIG_NET)
+diff --git a/target/linux/generic/hack-6.18/940-kbuild-extract-modules-builtin-modinfo-from-vmlinux_o.patch b/target/linux/generic/hack-6.18/940-kbuild-extract-modules-builtin-modinfo-from-vmlinux_o.patch
+index 1d5c65875de..82404fd5713 100644
+--- a/target/linux/generic/hack-6.18/940-kbuild-extract-modules-builtin-modinfo-from-vmlinux_o.patch
++++ b/target/linux/generic/hack-6.18/940-kbuild-extract-modules-builtin-modinfo-from-vmlinux_o.patch
+@@ -18,8 +18,8 @@ Signed-off-by: Mieczyslaw Nalewaj <namiltd@yahoo.com>
+ 
+ --- a/scripts/Makefile.vmlinux
+ +++ b/scripts/Makefile.vmlinux
+-@@ -119,7 +119,7 @@ quiet_cmd_modules_builtin_modinfo = GEN
+- OBJCOPYFLAGS_modules.builtin.modinfo := -j .modinfo -O binary
++@@ -103,7 +103,7 @@ quiet_cmd_modules_builtin_modinfo = GEN
++       cmd_modules_builtin_modinfo = $(OBJCOPY) -O binary -j .modinfo --dump-section .modinfo=$@ $< /dev/null
+  
+  targets += modules.builtin.modinfo
+ -modules.builtin.modinfo: vmlinux.unstripped FORCE
+diff --git a/target/linux/generic/hack-6.18/950-silence-unused-variable-warnings.patch b/target/linux/generic/hack-6.18/950-silence-unused-variable-warnings.patch
+index 1a3af7adf31..542b9f0398f 100644
+--- a/target/linux/generic/hack-6.18/950-silence-unused-variable-warnings.patch
++++ b/target/linux/generic/hack-6.18/950-silence-unused-variable-warnings.patch
+@@ -32,7 +32,7 @@ Signed-off-by: Mieczyslaw Nalewaj <namiltd@yahoo.com>
+  	mod##SNMP_UPD_PO_STATS((net)->mib.statname##_statistics, field, _val);\
+ --- a/net/ipv4/tcp_input.c
+ +++ b/net/ipv4/tcp_input.c
+-@@ -3999,6 +3999,12 @@ static u32 tcp_newly_delivered(struct so
++@@ -4018,6 +4018,12 @@ static u32 tcp_newly_delivered(struct so
+  	struct tcp_sock *tp = tcp_sk(sk);
+  	u32 delivered;
+  
+diff --git a/target/linux/generic/kernel-6.18 b/target/linux/generic/kernel-6.18
+index 82b30ac327e..401731a33c0 100644
+--- a/target/linux/generic/kernel-6.18
++++ b/target/linux/generic/kernel-6.18
+@@ -1,2 +1,2 @@
+-LINUX_VERSION-6.18 = .64
+-LINUX_KERNEL_HASH-6.18.64 = 020d45510c539972e6f14c5c71566878d3b7ef56fb082b3e09134f2ebaade562
++LINUX_VERSION-6.18 = .67
++LINUX_KERNEL_HASH-6.18.67 = 5101aecb9198c8153f6915b5f5186333b8e5f01b7f19ae465f39c14dc3a0a54c
+diff --git a/target/linux/generic/pending-6.18/100-compiler.h-only-include-asm-rwonce.h-for-kernel-code.patch b/target/linux/generic/pending-6.18/100-compiler.h-only-include-asm-rwonce.h-for-kernel-code.patch
+index 28c2807004f..5d996ee8fe6 100644
+--- a/target/linux/generic/pending-6.18/100-compiler.h-only-include-asm-rwonce.h-for-kernel-code.patch
++++ b/target/linux/generic/pending-6.18/100-compiler.h-only-include-asm-rwonce.h-for-kernel-code.patch
+@@ -19,8 +19,8 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
+ +
+  #endif /* __KERNEL__ */
+  
+- #if defined(CONFIG_CFI) && !defined(__DISABLE_EXPORTS) && !defined(BUILD_VDSO)
+-@@ -379,6 +381,4 @@ static inline void *offset_to_ptr(const
++ #if defined(CONFIG_CFI) && !defined(__DISABLE_EXPORTS) && !defined(BUILD_VDSO) && \
++@@ -382,6 +384,4 @@ static inline void *offset_to_ptr(const
+   */
+  #define prevent_tail_call_optimization()	mb()
+  
+diff --git a/target/linux/generic/pending-6.18/103-kbuild-export-SUBARCH.patch b/target/linux/generic/pending-6.18/103-kbuild-export-SUBARCH.patch
+index 20337fc75d2..f6d403608cb 100644
+--- a/target/linux/generic/pending-6.18/103-kbuild-export-SUBARCH.patch
++++ b/target/linux/generic/pending-6.18/103-kbuild-export-SUBARCH.patch
+@@ -10,7 +10,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
+ 
+ --- a/Makefile
+ +++ b/Makefile
+-@@ -634,7 +634,7 @@ export RUSTC_BOOTSTRAP := 1
++@@ -635,7 +635,7 @@ export RUSTC_BOOTSTRAP := 1
+  # Allows finding `.clippy.toml` in out-of-srctree builds.
+  export CLIPPY_CONF_DIR := $(srctree)
+  
+diff --git a/target/linux/generic/pending-6.18/150-bridge_allow_receiption_on_disabled_port.patch b/target/linux/generic/pending-6.18/150-bridge_allow_receiption_on_disabled_port.patch
+index 5ff5b6743b6..e97d3f2deae 100644
+--- a/target/linux/generic/pending-6.18/150-bridge_allow_receiption_on_disabled_port.patch
++++ b/target/linux/generic/pending-6.18/150-bridge_allow_receiption_on_disabled_port.patch
+@@ -15,17 +15,29 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
+ 
+ --- a/net/bridge/br_input.c
+ +++ b/net/bridge/br_input.c
+-@@ -258,6 +258,9 @@ static void __br_handle_local_finish(str
+- /* note: already called with rcu_read_lock */
++@@ -255,15 +255,18 @@ static void __br_handle_local_finish(str
++ 		br_fdb_update(p->br, p, eth_hdr(skb)->h_source, vid, 0);
++ }
++ 
++-/* okfn of the link-local NF_BR_LOCAL_IN hook in br_handle_frame(). It is
++- * only called when a queued frame is reinjected, after br_handle_frame()
+++/* okfn for the link-local and disabled-port hooks in br_handle_frame().
+++ * It is only called when a queued frame is reinjected, after br_handle_frame()
++  * returned RX_HANDLER_CONSUMED for it, so the frame can no longer be
++  * passed up on the port and has to be freed here.
++  * note: already called with rcu_read_lock
++  */
+  static int br_handle_local_finish(struct net *net, struct sock *sk, struct sk_buff *skb)
+  {
++-	__br_handle_local_finish(skb);
+ +	struct net_bridge_port *p = br_port_get_rcu(skb->dev);
+ +
+ +	if (p->state != BR_STATE_DISABLED)
+- 	__br_handle_local_finish(skb);
+++		__br_handle_local_finish(skb);
++ 	kfree_skb(skb);
+  
+- 	/* return 1 to signal the okfn() was called so it's ok to use the skb */
+-@@ -442,6 +445,17 @@ forward:
++ 	return 0;
++@@ -450,6 +453,18 @@ forward:
+  		goto defer_stp_filtering;
+  
+  	switch (p->state) {
+@@ -33,9 +45,10 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
+ +		if (ether_addr_equal(p->br->dev->dev_addr, dest))
+ +			skb->pkt_type = PACKET_HOST;
+ +
+-+		if (NF_HOOK(NFPROTO_BRIDGE, NF_BR_PRE_ROUTING,
+-+			dev_net(skb->dev), NULL, skb, skb->dev, NULL,
+-+			br_handle_local_finish) == 1) {
+++		if (nf_hook(NFPROTO_BRIDGE, NF_BR_PRE_ROUTING,
+++			    dev_net(skb->dev), NULL, skb, skb->dev, NULL,
+++			    br_handle_local_finish) == 1) {
+++			*pskb = skb;
+ +			return RX_HANDLER_PASS;
+ +		}
+ +		break;
+diff --git a/target/linux/generic/pending-6.18/452-partitions-efi-apply-Linux-code-style.patch b/target/linux/generic/pending-6.18/452-partitions-efi-apply-Linux-code-style.patch
+index 6e996ca3f70..9a5cbbc80a0 100644
+--- a/target/linux/generic/pending-6.18/452-partitions-efi-apply-Linux-code-style.patch
++++ b/target/linux/generic/pending-6.18/452-partitions-efi-apply-Linux-code-style.patch
+@@ -240,7 +240,7 @@ Signed-off-by: Daniel Golle <daniel@makrotopia.org>
+  	kfree(*gpt);
+  	*gpt = NULL;
+  	return 0;
+-@@ -457,12 +463,11 @@ static int is_gpt_valid(struct parsed_pa
++@@ -457,13 +463,12 @@ static int is_gpt_valid(struct parsed_pa
+   *
+   * Description: returns 1 if valid,  0 on error.
+   */
+@@ -249,6 +249,7 @@ Signed-off-by: Daniel Golle <daniel@makrotopia.org>
+ +static inline int is_pte_valid(const gpt_entry *pte, const u64 lastlba)
+  {
+  	if ((!efi_guidcmp(pte->partition_type_guid, NULL_GUID)) ||
++ 	    le64_to_cpu(pte->starting_lba) > le64_to_cpu(pte->ending_lba) ||
+ -	    le64_to_cpu(pte->starting_lba) > lastlba         ||
+ -	    le64_to_cpu(pte->ending_lba)   > lastlba)
+ +	    le64_to_cpu(pte->starting_lba) > lastlba ||
+@@ -256,7 +257,7 @@ Signed-off-by: Daniel Golle <daniel@makrotopia.org>
+  		return 0;
+  	return 1;
+  }
+-@@ -477,8 +482,7 @@ is_pte_valid(const gpt_entry *pte, const
++@@ -478,8 +483,7 @@ is_pte_valid(const gpt_entry *pte, const
+   * and prints warnings on discrepancies.
+   * 
+   */
+@@ -266,7 +267,7 @@ Signed-off-by: Daniel Golle <daniel@makrotopia.org>
+  {
+  	int error_found = 0;
+  	if (!pgpt || !agpt)
+-@@ -486,31 +490,32 @@ compare_gpts(gpt_header *pgpt, gpt_heade
++@@ -487,31 +491,32 @@ compare_gpts(gpt_header *pgpt, gpt_heade
+  	if (le64_to_cpu(pgpt->my_lba) != le64_to_cpu(agpt->alternate_lba)) {
+  		pr_warn("GPT:Primary header LBA != Alt. header alternate_lba\n");
+  		pr_warn("GPT:%lld != %lld\n",
+@@ -309,7 +310,7 @@ Signed-off-by: Daniel Golle <daniel@makrotopia.org>
+  		error_found++;
+  	}
+  	if (efi_guidcmp(pgpt->disk_guid, agpt->disk_guid)) {
+-@@ -518,27 +523,27 @@ compare_gpts(gpt_header *pgpt, gpt_heade
++@@ -519,27 +524,27 @@ compare_gpts(gpt_header *pgpt, gpt_heade
+  		error_found++;
+  	}
+  	if (le32_to_cpu(pgpt->num_partition_entries) !=
+@@ -349,7 +350,7 @@ Signed-off-by: Daniel Golle <daniel@makrotopia.org>
+  		error_found++;
+  	}
+  	if (le64_to_cpu(pgpt->alternate_lba) != lastlba) {
+-@@ -594,7 +599,7 @@ static int find_valid_gpt(struct parsed_
++@@ -595,7 +600,7 @@ static int find_valid_gpt(struct parsed_
+  		return 0;
+  
+  	lastlba = last_lba(state->disk);
+@@ -358,7 +359,7 @@ Signed-off-by: Daniel Golle <daniel@makrotopia.org>
+  		/* This will be added to the EFI Spec. per Intel after v1.02. */
+  		legacymbr = kzalloc(sizeof(*legacymbr), GFP_KERNEL);
+  		if (!legacymbr)
+-@@ -608,18 +613,17 @@ static int find_valid_gpt(struct parsed_
++@@ -609,18 +614,17 @@ static int find_valid_gpt(struct parsed_
+  			goto fail;
+  
+  		pr_debug("Device has a %s MBR\n",
+@@ -386,7 +387,7 @@ Signed-off-by: Daniel Golle <daniel@makrotopia.org>
+  
+  	if (!good_agpt && force_gpt && fops->alternative_gpt_sector) {
+  		sector_t agpt_sector;
+-@@ -627,43 +631,42 @@ static int find_valid_gpt(struct parsed_
++@@ -628,43 +632,42 @@ static int find_valid_gpt(struct parsed_
+  
+  		err = fops->alternative_gpt_sector(disk, &agpt_sector);
+  		if (!err)
+@@ -461,7 +462,7 @@ Signed-off-by: Daniel Golle <daniel@makrotopia.org>
+  }
+  
+  /**
+-@@ -725,7 +728,9 @@ int efi_partition(struct parsed_partitio
++@@ -726,7 +729,9 @@ int efi_partition(struct parsed_partitio
+  
+  	pr_debug("GUID Partition Table is valid!  Yea!\n");
+  
+@@ -472,7 +473,7 @@ Signed-off-by: Daniel Golle <daniel@makrotopia.org>
+  		struct partition_meta_info *info;
+  		unsigned label_max;
+  		u64 start = le64_to_cpu(ptes[i].starting_lba);
+-@@ -735,10 +740,11 @@ int efi_partition(struct parsed_partitio
++@@ -736,10 +741,11 @@ int efi_partition(struct parsed_partitio
+  		if (!is_pte_valid(&ptes[i], last_lba(state->disk)))
+  			continue;
+  
+@@ -486,7 +487,7 @@ Signed-off-by: Daniel Golle <daniel@makrotopia.org>
+  			state->parts[i + 1].flags = ADDPART_FLAG_RAID;
+  
+  		info = &state->parts[i + 1].info;
+-@@ -747,7 +753,8 @@ int efi_partition(struct parsed_partitio
++@@ -748,7 +754,8 @@ int efi_partition(struct parsed_partitio
+  		/* Naively convert UTF16-LE to 7 bits. */
+  		label_max = min(ARRAY_SIZE(info->volname) - 1,
+  				ARRAY_SIZE(ptes[i].partition_name));
+diff --git a/target/linux/generic/pending-6.18/453-partitions-efi-allow-assigning-partition-Device-Tree.patch b/target/linux/generic/pending-6.18/453-partitions-efi-allow-assigning-partition-Device-Tree.patch
+index cc2c20338af..f9e00f978c0 100644
+--- a/target/linux/generic/pending-6.18/453-partitions-efi-allow-assigning-partition-Device-Tree.patch
++++ b/target/linux/generic/pending-6.18/453-partitions-efi-allow-assigning-partition-Device-Tree.patch
+@@ -19,7 +19,7 @@ Signed-off-by: Daniel Golle <daniel@makrotopia.org>
+  #include <linux/slab.h>
+  #include "check.h"
+  #include "efi.h"
+-@@ -694,6 +695,34 @@ static void utf16_le_to_7bit(const __le1
++@@ -695,6 +696,34 @@ static void utf16_le_to_7bit(const __le1
+  	}
+  }
+  
+@@ -54,7 +54,7 @@ Signed-off-by: Daniel Golle <daniel@makrotopia.org>
+  /**
+   * efi_partition - scan for GPT partitions
+   * @state: disk parsed partitions
+-@@ -719,6 +748,8 @@ int efi_partition(struct parsed_partitio
++@@ -720,6 +749,8 @@ int efi_partition(struct parsed_partitio
+  	gpt_entry *ptes = NULL;
+  	u32 i;
+  	unsigned ssz = queue_logical_block_size(state->disk->queue) / 512;
+@@ -63,7 +63,7 @@ Signed-off-by: Daniel Golle <daniel@makrotopia.org>
+  
+  	if (!find_valid_gpt(state, &gpt, &ptes) || !gpt || !ptes) {
+  		kfree(gpt);
+-@@ -740,7 +771,8 @@ int efi_partition(struct parsed_partitio
++@@ -741,7 +772,8 @@ int efi_partition(struct parsed_partitio
+  		if (!is_pte_valid(&ptes[i], last_lba(state->disk)))
+  			continue;
+  
+diff --git a/target/linux/generic/pending-6.18/454-block-add-support-for-notifications.patch b/target/linux/generic/pending-6.18/454-block-add-support-for-notifications.patch
+index b537bff3599..40793a00e17 100644
+--- a/target/linux/generic/pending-6.18/454-block-add-support-for-notifications.patch
++++ b/target/linux/generic/pending-6.18/454-block-add-support-for-notifications.patch
+@@ -149,7 +149,7 @@ Signed-off-by: Daniel Golle <daniel@makrotopia.org>
+ +device_initcall(blk_notifications_init);
+ --- a/include/linux/blkdev.h
+ +++ b/include/linux/blkdev.h
+-@@ -1871,4 +1871,12 @@ static inline int bio_split_rw_at(struct
++@@ -1877,4 +1877,12 @@ static inline int bio_split_rw_at(struct
+  
+  #define DEFINE_IO_COMP_BATCH(name)	struct io_comp_batch name = { }
+  
+diff --git a/target/linux/generic/pending-6.18/455-block-add-new-genhd-flag-GENHD_FL_NVMEM.patch b/target/linux/generic/pending-6.18/455-block-add-new-genhd-flag-GENHD_FL_NVMEM.patch
+index 4f9a26fd161..6ca1f2059d0 100644
+--- a/target/linux/generic/pending-6.18/455-block-add-new-genhd-flag-GENHD_FL_NVMEM.patch
++++ b/target/linux/generic/pending-6.18/455-block-add-new-genhd-flag-GENHD_FL_NVMEM.patch
+@@ -13,7 +13,7 @@ Signed-off-by: Daniel Golle <daniel@makrotopia.org>
+ 
+ --- a/include/linux/blkdev.h
+ +++ b/include/linux/blkdev.h
+-@@ -82,11 +82,13 @@ struct partition_meta_info {
++@@ -83,11 +83,13 @@ struct partition_meta_info {
+   * ``GENHD_FL_NO_PART``: partition support is disabled.  The kernel will not
+   * scan for partitions from add_disk, and users can't add partitions manually.
+   *
+diff --git a/target/linux/generic/pending-6.18/630-packet_socket_type.patch b/target/linux/generic/pending-6.18/630-packet_socket_type.patch
+index ad04a724577..52b4d570703 100644
+--- a/target/linux/generic/pending-6.18/630-packet_socket_type.patch
++++ b/target/linux/generic/pending-6.18/630-packet_socket_type.patch
+@@ -30,7 +30,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
+  #define PACKET_FANOUT_LB		1
+ --- a/net/packet/af_packet.c
+ +++ b/net/packet/af_packet.c
+-@@ -1873,6 +1873,7 @@ static int packet_rcv_spkt(struct sk_buf
++@@ -1893,6 +1893,7 @@ static int packet_rcv_spkt(struct sk_buf
+  {
+  	struct sock *sk;
+  	struct sockaddr_pkt *spkt;
+@@ -38,7 +38,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
+  
+  	/*
+  	 *	When we registered the protocol we saved the socket in the data
+-@@ -1880,6 +1881,7 @@ static int packet_rcv_spkt(struct sk_buf
++@@ -1900,6 +1901,7 @@ static int packet_rcv_spkt(struct sk_buf
+  	 */
+  
+  	sk = pt->af_packet_priv;
+@@ -46,7 +46,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
+  
+  	/*
+  	 *	Yank back the headers [hope the device set this
+-@@ -1892,7 +1894,7 @@ static int packet_rcv_spkt(struct sk_buf
++@@ -1912,7 +1914,7 @@ static int packet_rcv_spkt(struct sk_buf
+  	 *	so that this procedure is noop.
+  	 */
+  
+@@ -55,7 +55,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
+  		goto out;
+  
+  	if (!net_eq(dev_net(dev), sock_net(sk)))
+-@@ -2144,12 +2146,12 @@ static int packet_rcv(struct sk_buff *sk
++@@ -2164,12 +2166,12 @@ static int packet_rcv(struct sk_buff *sk
+  	int skb_len = skb->len;
+  	unsigned int snaplen, res;
+  
+@@ -71,7 +71,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
+  	if (!net_eq(dev_net(dev), sock_net(sk)))
+  		goto drop;
+  
+-@@ -2273,12 +2275,12 @@ static int tpacket_rcv(struct sk_buff *s
++@@ -2293,12 +2295,12 @@ static int tpacket_rcv(struct sk_buff *s
+  	BUILD_BUG_ON(TPACKET_ALIGN(sizeof(*h.h2)) != 32);
+  	BUILD_BUG_ON(TPACKET_ALIGN(sizeof(*h.h3)) != 48);
+  
+@@ -87,7 +87,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
+  	if (!net_eq(dev_net(dev), sock_net(sk)))
+  		goto drop;
+  
+-@@ -3442,6 +3444,7 @@ static int packet_create(struct net *net
++@@ -3462,6 +3464,7 @@ static int packet_create(struct net *net
+  	mutex_init(&po->pg_vec_lock);
+  	po->rollover = NULL;
+  	po->prot_hook.func = packet_rcv;
+@@ -95,7 +95,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
+  
+  	if (sock->type == SOCK_PACKET)
+  		po->prot_hook.func = packet_rcv_spkt;
+-@@ -4110,6 +4113,16 @@ packet_setsockopt(struct socket *sock, i
++@@ -4130,6 +4133,16 @@ packet_setsockopt(struct socket *sock, i
+  		packet_sock_flag_set(po, PACKET_SOCK_QDISC_BYPASS, val);
+  		return 0;
+  	}
+@@ -112,7 +112,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
+  	default:
+  		return -ENOPROTOOPT;
+  	}
+-@@ -4172,6 +4185,13 @@ static int packet_getsockopt(struct sock
++@@ -4192,6 +4205,13 @@ static int packet_getsockopt(struct sock
+  	case PACKET_COPY_THRESH:
+  		val = READ_ONCE(pkt_sk(sk)->copy_thresh);
+  		break;
+diff --git a/target/linux/generic/pending-6.18/640-net-bridge-fix-switchdev-host-mdb-entry-updates.patch b/target/linux/generic/pending-6.18/640-net-bridge-fix-switchdev-host-mdb-entry-updates.patch
+index cab539833bb..d2785a3bdb0 100644
+--- a/target/linux/generic/pending-6.18/640-net-bridge-fix-switchdev-host-mdb-entry-updates.patch
++++ b/target/linux/generic/pending-6.18/640-net-bridge-fix-switchdev-host-mdb-entry-updates.patch
+@@ -20,7 +20,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
+ 
+ --- a/net/bridge/br_switchdev.c
+ +++ b/net/bridge/br_switchdev.c
+-@@ -575,10 +575,18 @@ static void br_switchdev_host_mdb(struct
++@@ -590,10 +590,18 @@ static void br_switchdev_host_mdb(struct
+  				  struct net_bridge_mdb_entry *mp, int type)
+  {
+  	struct net_device *lower_dev;
+diff --git a/target/linux/generic/pending-6.18/642-net-bridge-switchdev-add-br_switchdev_fdb_find_port.patch b/target/linux/generic/pending-6.18/642-net-bridge-switchdev-add-br_switchdev_fdb_find_port.patch
+index 93e4f6895fc..43f1fa3ce70 100644
+--- a/target/linux/generic/pending-6.18/642-net-bridge-switchdev-add-br_switchdev_fdb_find_port.patch
++++ b/target/linux/generic/pending-6.18/642-net-bridge-switchdev-add-br_switchdev_fdb_find_port.patch
+@@ -17,7 +17,7 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
+ ---
+ --- a/include/linux/if_bridge.h
+ +++ b/include/linux/if_bridge.h
+-@@ -172,6 +172,19 @@ static inline int br_mst_get_state(const
++@@ -201,6 +201,19 @@ static inline int br_mst_get_state(const
+  }
+  #endif
+  
+diff --git a/target/linux/generic/pending-6.18/655-increase_skb_pad.patch b/target/linux/generic/pending-6.18/655-increase_skb_pad.patch
+index 9fdd2c7f4b1..ceb5c2226ba 100644
+--- a/target/linux/generic/pending-6.18/655-increase_skb_pad.patch
++++ b/target/linux/generic/pending-6.18/655-increase_skb_pad.patch
+@@ -9,7 +9,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
+ 
+ --- a/include/linux/skbuff.h
+ +++ b/include/linux/skbuff.h
+-@@ -3313,7 +3313,7 @@ static inline int pskb_network_may_pull(
++@@ -3315,7 +3315,7 @@ static inline int pskb_network_may_pull(
+   * NET_IP_ALIGN(2) + ethernet_header(14) + IP_header(20/40) + ports(8)
+   */
+  #ifndef NET_SKB_PAD
+diff --git a/target/linux/generic/pending-6.18/670-ipv6-allow-rejecting-with-source-address-failed-policy.patch b/target/linux/generic/pending-6.18/670-ipv6-allow-rejecting-with-source-address-failed-policy.patch
+index 1535b349142..bd1f80ada75 100644
+--- a/target/linux/generic/pending-6.18/670-ipv6-allow-rejecting-with-source-address-failed-policy.patch
++++ b/target/linux/generic/pending-6.18/670-ipv6-allow-rejecting-with-source-address-failed-policy.patch
+@@ -66,7 +66,7 @@ Signed-off-by: Jonas Gorski <jogo@openwrt.org>
+  static void rt_fibinfo_free(struct rtable __rcu **rtp)
+ --- a/net/ipv4/fib_trie.c
+ +++ b/net/ipv4/fib_trie.c
+-@@ -2759,6 +2759,7 @@ static const char *const rtn_type_names[
++@@ -2771,6 +2771,7 @@ static const char *const rtn_type_names[
+  	[RTN_THROW] = "THROW",
+  	[RTN_NAT] = "NAT",
+  	[RTN_XRESOLVE] = "XRESOLVE",
+@@ -157,7 +157,7 @@ Signed-off-by: Jonas Gorski <jogo@openwrt.org>
+  	case RTN_THROW:
+  	case RTN_UNREACHABLE:
+  	default:
+-@@ -4672,6 +4691,17 @@ static int ip6_pkt_prohibit_out(struct n
++@@ -4644,6 +4663,17 @@ static int ip6_pkt_prohibit_out(struct n
+  	return ip6_pkt_drop(skb, ICMPV6_ADM_PROHIBITED, IPSTATS_MIB_OUTNOROUTES);
+  }
+  
+@@ -175,7 +175,7 @@ Signed-off-by: Jonas Gorski <jogo@openwrt.org>
+  /*
+   *	Allocate a dst for local (unicast / anycast) address.
+   */
+-@@ -5227,7 +5257,8 @@ static int rtm_to_fib6_config(struct sk_
++@@ -5201,7 +5231,8 @@ static int rtm_to_fib6_config(struct sk_
+  	if (rtm->rtm_type == RTN_UNREACHABLE ||
+  	    rtm->rtm_type == RTN_BLACKHOLE ||
+  	    rtm->rtm_type == RTN_PROHIBIT ||
+@@ -185,7 +185,7 @@ Signed-off-by: Jonas Gorski <jogo@openwrt.org>
+  		cfg->fc_flags |= RTF_REJECT;
+  
+  	if (rtm->rtm_type == RTN_LOCAL)
+-@@ -6496,6 +6527,8 @@ static int ip6_route_dev_notify(struct n
++@@ -6481,6 +6512,8 @@ static int ip6_route_dev_notify(struct n
+  #ifdef CONFIG_IPV6_MULTIPLE_TABLES
+  		net->ipv6.ip6_prohibit_entry->dst.dev = dev;
+  		net->ipv6.ip6_prohibit_entry->rt6i_idev = in6_dev_get(dev);
+@@ -194,7 +194,7 @@ Signed-off-by: Jonas Gorski <jogo@openwrt.org>
+  		net->ipv6.ip6_blk_hole_entry->dst.dev = dev;
+  		net->ipv6.ip6_blk_hole_entry->rt6i_idev = in6_dev_get(dev);
+  #endif
+-@@ -6507,6 +6540,7 @@ static int ip6_route_dev_notify(struct n
++@@ -6492,6 +6525,7 @@ static int ip6_route_dev_notify(struct n
+  		in6_dev_put_clear(&net->ipv6.ip6_null_entry->rt6i_idev);
+  #ifdef CONFIG_IPV6_MULTIPLE_TABLES
+  		in6_dev_put_clear(&net->ipv6.ip6_prohibit_entry->rt6i_idev);
+@@ -202,7 +202,7 @@ Signed-off-by: Jonas Gorski <jogo@openwrt.org>
+  		in6_dev_put_clear(&net->ipv6.ip6_blk_hole_entry->rt6i_idev);
+  #endif
+  	}
+-@@ -6702,6 +6736,8 @@ static int __net_init ip6_route_net_init
++@@ -6687,6 +6721,8 @@ static int __net_init ip6_route_net_init
+  
+  #ifdef CONFIG_IPV6_MULTIPLE_TABLES
+  	net->ipv6.fib6_has_custom_rules = false;
+@@ -211,7 +211,7 @@ Signed-off-by: Jonas Gorski <jogo@openwrt.org>
+  	net->ipv6.ip6_prohibit_entry = kmemdup(&ip6_prohibit_entry_template,
+  					       sizeof(*net->ipv6.ip6_prohibit_entry),
+  					       GFP_KERNEL);
+-@@ -6712,11 +6748,21 @@ static int __net_init ip6_route_net_init
++@@ -6697,11 +6733,21 @@ static int __net_init ip6_route_net_init
+  			 ip6_template_metrics, true);
+  	INIT_LIST_HEAD(&net->ipv6.ip6_prohibit_entry->dst.rt_uncached);
+  
+@@ -234,7 +234,7 @@ Signed-off-by: Jonas Gorski <jogo@openwrt.org>
+  	net->ipv6.ip6_blk_hole_entry->dst.ops = &net->ipv6.ip6_dst_ops;
+  	dst_init_metrics(&net->ipv6.ip6_blk_hole_entry->dst,
+  			 ip6_template_metrics, true);
+-@@ -6743,6 +6789,8 @@ out:
++@@ -6728,6 +6774,8 @@ out:
+  	return ret;
+  
+  #ifdef CONFIG_IPV6_MULTIPLE_TABLES
+@@ -243,7 +243,7 @@ Signed-off-by: Jonas Gorski <jogo@openwrt.org>
+  out_ip6_prohibit_entry:
+  	kfree(net->ipv6.ip6_prohibit_entry);
+  out_ip6_null_entry:
+-@@ -6762,6 +6810,7 @@ static void __net_exit ip6_route_net_exi
++@@ -6747,6 +6795,7 @@ static void __net_exit ip6_route_net_exi
+  	kfree(net->ipv6.ip6_null_entry);
+  #ifdef CONFIG_IPV6_MULTIPLE_TABLES
+  	kfree(net->ipv6.ip6_prohibit_entry);
+@@ -251,7 +251,7 @@ Signed-off-by: Jonas Gorski <jogo@openwrt.org>
+  	kfree(net->ipv6.ip6_blk_hole_entry);
+  #endif
+  	dst_entries_destroy(&net->ipv6.ip6_dst_ops);
+-@@ -6845,6 +6894,9 @@ void __init ip6_route_init_special_entri
++@@ -6830,6 +6879,9 @@ void __init ip6_route_init_special_entri
+  	init_net.ipv6.ip6_prohibit_entry->rt6i_idev = in6_dev_get(init_net.loopback_dev);
+  	init_net.ipv6.ip6_blk_hole_entry->dst.dev = init_net.loopback_dev;
+  	init_net.ipv6.ip6_blk_hole_entry->rt6i_idev = in6_dev_get(init_net.loopback_dev);
+diff --git a/target/linux/generic/pending-6.18/681-net-remove-NETIF_F_GSO_FRAGLIST-from-NETIF_F_GSO_SOF.patch b/target/linux/generic/pending-6.18/681-net-remove-NETIF_F_GSO_FRAGLIST-from-NETIF_F_GSO_SOF.patch
+index 7382931ff27..57be0030b68 100644
+--- a/target/linux/generic/pending-6.18/681-net-remove-NETIF_F_GSO_FRAGLIST-from-NETIF_F_GSO_SOF.patch
++++ b/target/linux/generic/pending-6.18/681-net-remove-NETIF_F_GSO_FRAGLIST-from-NETIF_F_GSO_SOF.patch
+@@ -24,7 +24,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
+  	dev->hw_features |= dev->features;
+ --- a/drivers/net/loopback.c
+ +++ b/drivers/net/loopback.c
+-@@ -175,7 +175,7 @@ static void gen_lo_setup(struct net_devi
++@@ -181,7 +181,7 @@ static void gen_lo_setup(struct net_devi
+  	dev->lltx		= true;
+  	dev->netns_immutable	= true;
+  	netif_keep_dst(dev);
+@@ -76,7 +76,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
+  	if ((ret & NETIF_F_GSO_ENCAP_ALL) && (ret & NETIF_F_CSUM_MASK))
+ --- a/net/8021q/vlan_dev.c
+ +++ b/net/8021q/vlan_dev.c
+-@@ -553,7 +553,7 @@ static int vlan_dev_init(struct net_devi
++@@ -556,7 +556,7 @@ static int vlan_dev_init(struct net_devi
+  		dev->state |= (1 << __LINK_STATE_NOCARRIER);
+  
+  	dev->hw_features = NETIF_F_HW_CSUM | NETIF_F_SG |
+@@ -85,7 +85,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
+  			   NETIF_F_GSO_ENCAP_ALL |
+  			   NETIF_F_HIGHDMA | NETIF_F_SCTP_CRC |
+  			   NETIF_F_FCOE_CRC | NETIF_F_FSO;
+-@@ -645,7 +645,7 @@ static netdev_features_t vlan_dev_fix_fe
++@@ -654,7 +654,7 @@ static netdev_features_t vlan_dev_fix_fe
+  	if (lower_features & (NETIF_F_IP_CSUM|NETIF_F_IPV6_CSUM))
+  		lower_features |= NETIF_F_HW_CSUM;
+  	features = netdev_intersect_features(features, lower_features);
+@@ -96,7 +96,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
+  }
+ --- a/net/core/sock.c
+ +++ b/net/core/sock.c
+-@@ -2623,7 +2623,7 @@ void sk_setup_caps(struct sock *sk, stru
++@@ -2624,7 +2624,7 @@ void sk_setup_caps(struct sock *sk, stru
+  		icsk->icsk_ack.dst_quick_ack = dst_metric(dst, RTAX_QUICKACK);
+  	}
+  	if (sk->sk_route_caps & NETIF_F_GSO)
+@@ -107,7 +107,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
+  	if (sk_can_gso(sk)) {
+ --- a/net/mac80211/ieee80211_i.h
+ +++ b/net/mac80211/ieee80211_i.h
+-@@ -2094,7 +2094,7 @@ void ieee80211_color_collision_detection
++@@ -2098,7 +2098,7 @@ void ieee80211_color_collision_detection
+  /* interface handling */
+  #define MAC80211_SUPPORTED_FEATURES_TX	(NETIF_F_IP_CSUM | NETIF_F_IPV6_CSUM | \
+  					 NETIF_F_HW_CSUM | NETIF_F_SG | \
+diff --git a/target/linux/generic/pending-6.18/700-netfilter-nft_flow_offload-handle-netdevice-events-f.patch b/target/linux/generic/pending-6.18/700-netfilter-nft_flow_offload-handle-netdevice-events-f.patch
+index b30c572caaa..f8b78c12c8d 100644
+--- a/target/linux/generic/pending-6.18/700-netfilter-nft_flow_offload-handle-netdevice-events-f.patch
++++ b/target/linux/generic/pending-6.18/700-netfilter-nft_flow_offload-handle-netdevice-events-f.patch
+@@ -10,7 +10,7 @@ Signed-off-by: Pablo Neira Ayuso <pablo@netfilter.org>
+ 
+ --- a/net/netfilter/nf_flow_table_core.c
+ +++ b/net/netfilter/nf_flow_table_core.c
+-@@ -824,6 +824,23 @@ static struct pernet_operations nf_flow_
++@@ -825,6 +825,23 @@ static struct pernet_operations nf_flow_
+  	.exit_batch = nf_flow_table_pernet_exit,
+  };
+  
+@@ -34,7 +34,7 @@ Signed-off-by: Pablo Neira Ayuso <pablo@netfilter.org>
+  static int __init nf_flow_table_module_init(void)
+  {
+  	int ret;
+-@@ -840,6 +857,10 @@ static int __init nf_flow_table_module_i
++@@ -841,6 +858,10 @@ static int __init nf_flow_table_module_i
+  	if (ret)
+  		goto out_bpf;
+  
+@@ -45,7 +45,7 @@ Signed-off-by: Pablo Neira Ayuso <pablo@netfilter.org>
+  	return 0;
+  
+  out_bpf:
+-@@ -851,6 +872,7 @@ out_offload:
++@@ -852,6 +873,7 @@ out_offload:
+  
+  static void __exit nf_flow_table_module_exit(void)
+  {
+diff --git a/target/linux/generic/pending-6.18/701-netfilter-nf_tables-ignore-EOPNOTSUPP-on-flowtable-d.patch b/target/linux/generic/pending-6.18/701-netfilter-nf_tables-ignore-EOPNOTSUPP-on-flowtable-d.patch
+index 30932186b9b..3bb0d1f4b87 100644
+--- a/target/linux/generic/pending-6.18/701-netfilter-nf_tables-ignore-EOPNOTSUPP-on-flowtable-d.patch
++++ b/target/linux/generic/pending-6.18/701-netfilter-nf_tables-ignore-EOPNOTSUPP-on-flowtable-d.patch
+@@ -18,7 +18,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
+ 
+ --- a/net/netfilter/nf_tables_api.c
+ +++ b/net/netfilter/nf_tables_api.c
+-@@ -9008,7 +9008,7 @@ static int nft_register_flowtable_ops(st
++@@ -9005,7 +9005,7 @@ static int nft_register_flowtable_ops(st
+  
+  	err = flowtable->data.type->setup(&flowtable->data,
+  					  ops->dev, FLOW_BLOCK_BIND);
+diff --git a/target/linux/generic/pending-6.18/708-netfilter-flowtable-carry-a-priority-into-the-offload.patch b/target/linux/generic/pending-6.18/708-netfilter-flowtable-carry-a-priority-into-the-offload.patch
+index c337d3f7871..fd7dc433729 100644
+--- a/target/linux/generic/pending-6.18/708-netfilter-flowtable-carry-a-priority-into-the-offload.patch
++++ b/target/linux/generic/pending-6.18/708-netfilter-flowtable-carry-a-priority-into-the-offload.patch
+@@ -92,7 +92,7 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
+  	if (ret < 0)
+ --- a/net/netfilter/nf_flow_table_ip.c
+ +++ b/net/netfilter/nf_flow_table_ip.c
+-@@ -417,6 +417,12 @@ static int nf_flow_offload_forward(struc
++@@ -418,6 +418,12 @@ static int nf_flow_offload_forward(struc
+  	ip_decrease_ttl(iph);
+  	skb_clear_tstamp(skb);
+  
+@@ -105,7 +105,7 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
+  	if (flow_table->flags & NF_FLOWTABLE_COUNTER)
+  		nf_ct_acct_update(flow->ct, tuplehash->tuple.dir, skb->len);
+  
+-@@ -705,6 +711,9 @@ static int nf_flow_offload_ipv6_forward(
++@@ -707,6 +713,9 @@ static int nf_flow_offload_ipv6_forward(
+  	ip6h->hop_limit--;
+  	skb_clear_tstamp(skb);
+  
+diff --git a/target/linux/generic/pending-6.18/708-netfilter-flowtable-tear-down-direct-xmit-flows-when.patch b/target/linux/generic/pending-6.18/708-netfilter-flowtable-tear-down-direct-xmit-flows-when.patch
+index 5e2aad72385..55c5c073752 100644
+--- a/target/linux/generic/pending-6.18/708-netfilter-flowtable-tear-down-direct-xmit-flows-when.patch
++++ b/target/linux/generic/pending-6.18/708-netfilter-flowtable-tear-down-direct-xmit-flows-when.patch
+@@ -158,7 +158,7 @@ Signed-off-by: Daniel Golle <daniel@makrotopia.org>
+ +}
+ --- a/net/bridge/br_private.h
+ +++ b/net/bridge/br_private.h
+-@@ -1995,6 +1995,19 @@ struct nf_br_ops {
++@@ -1998,6 +1998,19 @@ struct nf_br_ops {
+  };
+  extern const struct nf_br_ops __rcu *nf_br_ops;
+  
+@@ -180,7 +180,7 @@ Signed-off-by: Daniel Golle <daniel@makrotopia.org>
+  int br_nf_core_init(void);
+ --- a/net/netfilter/core.c
+ +++ b/net/netfilter/core.c
+-@@ -802,6 +802,9 @@ static struct pernet_operations netfilte
++@@ -818,6 +818,9 @@ static struct pernet_operations netfilte
+  	.exit = netfilter_net_exit,
+  };
+  
+@@ -210,7 +210,7 @@ Signed-off-by: Daniel Golle <daniel@makrotopia.org>
+  		flow_tuple->out.hw_ifidx = route->tuple[dir].out.hw_ifindex;
+  		dst_release(dst);
+  		break;
+-@@ -565,6 +569,40 @@ static void nf_flow_table_extend_ct_time
++@@ -566,6 +570,40 @@ static void nf_flow_table_extend_ct_time
+  	nf_ct_put(ct);
+  }
+  
+@@ -251,7 +251,7 @@ Signed-off-by: Daniel Golle <daniel@makrotopia.org>
+  static void nf_flow_offload_gc_step(struct nf_flowtable *flow_table,
+  				    struct flow_offload *flow, void *data)
+  {
+-@@ -577,6 +615,8 @@ static void nf_flow_offload_gc_step(stru
++@@ -578,6 +616,8 @@ static void nf_flow_offload_gc_step(stru
+  
+  	if (nf_flow_has_expired(flow) ||
+  	    nf_ct_is_dying(flow->ct) ||
+diff --git a/target/linux/generic/pending-6.18/710-bridge-add-knob-for-filtering-rx-tx-BPDU-pack.patch b/target/linux/generic/pending-6.18/710-bridge-add-knob-for-filtering-rx-tx-BPDU-pack.patch
+index 336fcb37d8f..deedcf74d31 100644
+--- a/target/linux/generic/pending-6.18/710-bridge-add-knob-for-filtering-rx-tx-BPDU-pack.patch
++++ b/target/linux/generic/pending-6.18/710-bridge-add-knob-for-filtering-rx-tx-BPDU-pack.patch
+@@ -14,11 +14,19 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
+ 
+ --- a/include/linux/if_bridge.h
+ +++ b/include/linux/if_bridge.h
+-@@ -61,6 +61,7 @@ struct br_ip_list {
+- #define BR_PORT_LOCKED		BIT(21)
+- #define BR_PORT_MAB		BIT(22)
+- #define BR_NEIGH_VLAN_SUPPRESS	BIT(23)
+-+#define BR_BPDU_FILTER		BIT(24)
++@@ -62,6 +62,7 @@ enum bridge_flags_bit {
++ 	BR_PORT_MAB_BIT,
++ 	BR_NEIGH_VLAN_SUPPRESS_BIT,
++ 	BR_NEIGH_FORWARD_GRAT_BIT,
+++	BR_BPDU_FILTER_BIT,
++ };
++ 
++ #define BR_HAIRPIN_MODE		BIT(BR_HAIRPIN_MODE_BIT)
++@@ -90,6 +91,7 @@ enum bridge_flags_bit {
++ #define BR_PORT_MAB		BIT(BR_PORT_MAB_BIT)
++ #define BR_NEIGH_VLAN_SUPPRESS	BIT(BR_NEIGH_VLAN_SUPPRESS_BIT)
++ #define BR_NEIGH_FORWARD_GRAT	BIT(BR_NEIGH_FORWARD_GRAT_BIT)
+++#define BR_BPDU_FILTER		BIT(BR_BPDU_FILTER_BIT)
+  
+  #define BR_DEFAULT_AGEING_TIME	(300 * HZ)
+  
+@@ -45,7 +53,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
+  			if (!(p->flags & BR_BCAST_FLOOD) && skb->dev != br->dev)
+ --- a/net/bridge/br_input.c
+ +++ b/net/bridge/br_input.c
+-@@ -392,6 +392,8 @@ static rx_handler_result_t br_handle_fra
++@@ -397,6 +397,8 @@ static rx_handler_result_t br_handle_fra
+  		fwd_mask |= p->group_fwd_mask;
+  		switch (dest[5]) {
+  		case 0x00:	/* Bridge Group Address */
+@@ -161,7 +169,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
+  
+  struct rtnl_link {
+  	rtnl_doit_func		doit;
+-@@ -5349,7 +5349,9 @@ int ndo_dflt_bridge_getlink(struct sk_bu
++@@ -5350,7 +5350,9 @@ int ndo_dflt_bridge_getlink(struct sk_bu
+  	    brport_nla_put_flag(skb, flags, mask,
+  				IFLA_BRPORT_MCAST_FLOOD, BR_MCAST_FLOOD) ||
+  	    brport_nla_put_flag(skb, flags, mask,
+diff --git a/target/linux/generic/pending-6.18/731-net-permit-ieee80211_ptr-even-with-no-CFG82111-suppo.patch b/target/linux/generic/pending-6.18/731-net-permit-ieee80211_ptr-even-with-no-CFG82111-suppo.patch
+index b43e7d6aad3..320d7e05060 100644
+--- a/target/linux/generic/pending-6.18/731-net-permit-ieee80211_ptr-even-with-no-CFG82111-suppo.patch
++++ b/target/linux/generic/pending-6.18/731-net-permit-ieee80211_ptr-even-with-no-CFG82111-suppo.patch
+@@ -17,7 +17,7 @@ Signed-off-by: Christian Marangi <ansuelsmth@gmail.com>
+ 
+ --- a/include/linux/netdevice.h
+ +++ b/include/linux/netdevice.h
+-@@ -2312,7 +2312,7 @@ struct net_device {
++@@ -2332,7 +2332,7 @@ struct net_device {
+  #if IS_ENABLED(CONFIG_AX25)
+  	struct ax25_dev	__rcu	*ax25_ptr;
+  #endif
+diff --git a/target/linux/generic/pending-6.18/736-03-net-ethernet-mtk_eth_soc-improve-keeping-track-of-of.patch b/target/linux/generic/pending-6.18/736-03-net-ethernet-mtk_eth_soc-improve-keeping-track-of-of.patch
+index c50348382a6..81701ff57f4 100644
+--- a/target/linux/generic/pending-6.18/736-03-net-ethernet-mtk_eth_soc-improve-keeping-track-of-of.patch
++++ b/target/linux/generic/pending-6.18/736-03-net-ethernet-mtk_eth_soc-improve-keeping-track-of-of.patch
+@@ -254,14 +254,13 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
+  	u8 *tag;
+  
+  	spin_lock_bh(&ppe_lock);
+-@@ -752,20 +746,14 @@ void __mtk_ppe_check_skb(struct mtk_ppe
++@@ -752,19 +746,14 @@ void __mtk_ppe_check_skb(struct mtk_ppe
+  	if (FIELD_GET(MTK_FOE_IB1_STATE, hwe->ib1) == MTK_FOE_STATE_BIND)
+  		goto out;
+  
+ -	hlist_for_each_entry_safe(entry, n, head, list) {
+ -		if (entry->type == MTK_FLOW_TYPE_L2_SUBFLOW) {
+--			if (unlikely(FIELD_GET(MTK_FOE_IB1_STATE, hwe->ib1) ==
+--				     MTK_FOE_STATE_BIND))
++-			if (entry->hash != hash)
+ -				continue;
+ -
+ -			entry->hash = 0xffff;
+@@ -275,13 +274,13 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
+ +	hlist_for_each_entry_safe(entry, n, head, list) {
+ +		if (found ||
+ +		    !mtk_flow_entry_match(ppe->eth, entry, &foe, entry_len)) {
+- 			if (entry->hash != 0xffff)
++ 			if (entry->hash == hash)
+ -				entry->hash = 0xffff;
+ +				__mtk_foe_entry_clear(ppe, entry, false);
+  			continue;
+  		}
+  
+-@@ -816,9 +804,17 @@ out:
++@@ -815,9 +804,17 @@ out:
+  
+  int mtk_foe_entry_idle_time(struct mtk_ppe *ppe, struct mtk_flow_entry *entry)
+  {
+diff --git a/target/linux/generic/pending-6.18/791-tg3-Fix-DMA-allocations-on-57766-devices.patch b/target/linux/generic/pending-6.18/791-tg3-Fix-DMA-allocations-on-57766-devices.patch
+deleted file mode 100644
+index 86bd399a36b..00000000000
+--- a/target/linux/generic/pending-6.18/791-tg3-Fix-DMA-allocations-on-57766-devices.patch
++++ /dev/null
+@@ -1,31 +0,0 @@
+-From f992b15965177e2f280fb6f41f292214f9a6f8d5 Mon Sep 17 00:00:00 2001
+-From: Pavan Chebbi <pavan.chebbi@broadcom.com>
+-Date: Tue, 10 Dec 2024 03:28:31 -0800
+-Subject: [PATCH] tg3: Fix DMA allocations on 57766 devices
+-
+-The coherent DMA mask of 31b may not be accepted if
+-the DMA mask is configured to use higher memories of
+-64b. Set the DMA mask also to lower 32b for 57766
+-devices.
+-
+-Fixes: 614f4d166eee ("tg3: Set coherent DMA mask bits to 31 for BCM57766 chipsets")
+-Reported-By: Rui Salvaterra <rsalvaterra@gmail.com>
+-Signed-off-by: Pavan Chebbi <pavan.chebbi@broadcom.com>
+----
+- drivers/net/ethernet/broadcom/tg3.c | 4 +++-
+- 1 file changed, 3 insertions(+), 1 deletion(-)
+-
+---- a/drivers/net/ethernet/broadcom/tg3.c
+-+++ b/drivers/net/ethernet/broadcom/tg3.c
+-@@ -17839,8 +17839,10 @@ static int tg3_init_one(struct pci_dev *
+- 	} else
+- 		persist_dma_mask = dma_mask = DMA_BIT_MASK(64);
+- 
+--	if (tg3_asic_rev(tp) == ASIC_REV_57766)
+-+	if (tg3_asic_rev(tp) == ASIC_REV_57766) {
+-+		dma_mask = DMA_BIT_MASK(32);
+- 		persist_dma_mask = DMA_BIT_MASK(31);
+-+	}
+- 
+- 	/* Configure DMA attributes. */
+- 	if (dma_mask > DMA_BIT_MASK(32)) {
+diff --git a/target/linux/generic/pending-6.18/793-01-net-ethernet-mtk_wed-skip-ring-reset-in-wdma_tx_ring.patch b/target/linux/generic/pending-6.18/793-01-net-ethernet-mtk_wed-skip-ring-reset-in-wdma_tx_ring.patch
+deleted file mode 100644
+index 3a553556af6..00000000000
+--- a/target/linux/generic/pending-6.18/793-01-net-ethernet-mtk_wed-skip-ring-reset-in-wdma_tx_ring.patch
++++ /dev/null
+@@ -1,34 +0,0 @@
+-From: Zhi-Jun You <hujy652@gmail.com>
+-Date: Mon, 26 Oct 2026 17:57:28 +0800
+-Subject: [PATCH] net: ethernet: mtk_wed: skip ring reset in wdma_tx_ring_setup for WED v3
+-
+-Currently WED v3 tx wdma ring, ring reset happens in a separate code
+-block unconditionally.
+-
+-Moreover, v3 has double the size of wdma_desc and has different init
+-values. mtk_wed_ring_reset doens't deal with that and would corrupt the
+-wdma_desc.
+-
+-Fix this by skipping mtk_wed_ring_reset in mtk_wdma_tx_ring_setup for
+-WED v3.
+-
+-Fixes: e2f64db13aa1 ("net: ethernet: mtk_wed: introduce WED support for MT7988")
+-Reported-by: Sashiko <sashiko-bot@kernel.org>
+-Link: https://sashiko.dev/#/patchset/20260711112128.971-1-hujy652@gmail.com?part=1
+-Signed-off-by: Zhi-Jun You <hujy652@gmail.com>
+----
+----
+- drivers/net/ethernet/mediatek/mtk_wed.c | 2 +-
+- 1 file changed, 1 insertion(+), 1 deletion(-)
+-
+---- a/drivers/net/ethernet/mediatek/mtk_wed.c
+-+++ b/drivers/net/ethernet/mediatek/mtk_wed.c
+-@@ -1938,7 +1938,7 @@ mtk_wed_wdma_tx_ring_setup(struct mtk_we
+- 	wdma_w32(dev, MTK_WDMA_RING_TX(idx) + MTK_WED_RING_OFS_CPU_IDX, 0);
+- 	wdma_w32(dev, MTK_WDMA_RING_TX(idx) + MTK_WED_RING_OFS_DMA_IDX, 0);
+- 
+--	if (reset)
+-+	if (!mtk_wed_is_v3_or_greater(dev->hw) && reset)
+- 		mtk_wed_ring_reset(wdma, MTK_WED_WDMA_RING_SIZE, true);
+- 
+- 	if (!idx)  {
+diff --git a/target/linux/generic/pending-6.18/793-02-net-ethernet-mtk_wed-fix-reset-condition-for-rx-wdma.patch b/target/linux/generic/pending-6.18/793-02-net-ethernet-mtk_wed-fix-reset-condition-for-rx-wdma.patch
+deleted file mode 100644
+index d331b83a8f6..00000000000
+--- a/target/linux/generic/pending-6.18/793-02-net-ethernet-mtk_wed-fix-reset-condition-for-rx-wdma.patch
++++ /dev/null
+@@ -1,34 +0,0 @@
+-From: Zhi-Jun You <hujy652@gmail.com>
+-Date: Mon, 26 Oct 2026 17:57:29 +0800
+-Subject: [PATCH] net: ethernet: mtk_wed: fix reset condition for rx wdma
+-
+-In mtk_wdma_rx_reset, currently only resets the CPU index of the rings
+-that doesn't have a descriptor. This is wrong because no descriptor
+-means the ring is not configured.
+-
+-Also mtk_wed_start makes sure that all rx_wdma rings are set up this
+-would lead to no ring getting their CPU index reset.
+-
+-Fix this by inverting the reset condition so allocated rings will be
+-reset.
+-
+-Fixes: 4c5de09eb0d0 ("net: ethernet: mtk_wed: add configure wed wo support")
+-Reported-by: Sashiko <sashiko-bot@kernel.org>
+-Link: https://sashiko.dev/#/patchset/20260724172040.1653-1-hujy652%40gmail.com
+-Signed-off-by: Zhi-Jun You <hujy652@gmail.com>
+----
+----
+- drivers/net/ethernet/mediatek/mtk_wed.c | 2 +-
+- 1 file changed, 1 insertion(+), 1 deletion(-)
+-
+---- a/drivers/net/ethernet/mediatek/mtk_wed.c
+-+++ b/drivers/net/ethernet/mediatek/mtk_wed.c
+-@@ -257,7 +257,7 @@ mtk_wdma_rx_reset(struct mtk_wed_device
+- 	wdma_w32(dev, MTK_WDMA_RESET_IDX, 0);
+- 
+- 	for (i = 0; i < ARRAY_SIZE(dev->rx_wdma); i++) {
+--		if (dev->rx_wdma[i].desc)
+-+		if (!dev->rx_wdma[i].desc)
+- 			continue;
+- 
+- 		wdma_w32(dev,
+diff --git a/target/linux/generic/pending-6.18/793-03-net-ethernet-mtk_wed-free-up-rings-during-detach.patch b/target/linux/generic/pending-6.18/793-03-net-ethernet-mtk_wed-free-up-rings-during-detach.patch
+deleted file mode 100644
+index 45006d1abae..00000000000
+--- a/target/linux/generic/pending-6.18/793-03-net-ethernet-mtk_wed-free-up-rings-during-detach.patch
++++ /dev/null
+@@ -1,38 +0,0 @@
+-From: Zhi-Jun You <hujy652@gmail.com>
+-Date: Mon, 26 Oct 2026 17:57:30 +0800
+-Subject: [PATCH] net: ethernet: mtk_wed: free up rings during detach
+-
+-During __mtk_wed_detach, rx_ring and tx_wdma aren't freed up.
+-
+-Fix this by add them to mtk_wed_free_rx_rings.
+-
+-This patch is pulled from mtk-openwrt-feeds to address Sashiko's review
+-and edit to rely on ring->desc instead of an extra flag.
+-
+-Link: https://github.com/mediatek/mtk-openwrt-feeds/blob/main/25.12/files/target/linux/mediatek/patches-6.12/999-wed-04-Fix-reinsert-wifi-module-cause-memory-leak-issue.patch
+-Fixes: 4c5de09eb0d0 ("net: ethernet: mtk_wed: add configure wed wo support")
+-Reported-by: Sashiko <sashiko-bot@kernel.org>
+-Link: https://sashiko.dev/#/message/179000700034.2160803.10594281691384015089%40kernel.org
+-Signed-off-by: Zhi-Jun You <hujy652@gmail.com>
+----
+----
+- drivers/net/ethernet/mediatek/mtk_wed.c | 8 ++++++++
+- 1 file changed, 8 insertions(+)
+-
+---- a/drivers/net/ethernet/mediatek/mtk_wed.c
+-+++ b/drivers/net/ethernet/mediatek/mtk_wed.c
+-@@ -949,6 +949,14 @@ mtk_wed_free_ring(struct mtk_wed_device
+- static void
+- mtk_wed_free_rx_rings(struct mtk_wed_device *dev)
+- {
+-+	int i;
+-+
+-+	for (i = 0; i < ARRAY_SIZE(dev->rx_ring); i++)
+-+		mtk_wed_free_ring(dev, &dev->rx_ring[i]);
+-+
+-+	for (i = 0; i < ARRAY_SIZE(dev->tx_wdma); i++)
+-+		mtk_wed_free_ring(dev, &dev->tx_wdma[i]);
+-+
+- 	mtk_wed_free_rx_buffer(dev);
+- 	mtk_wed_free_ring(dev, &dev->rro.ring);
+- }
+diff --git a/target/linux/generic/pending-6.18/793-04-net-ethernet-mtk_wed-setup-WDMA_RING_TX-0-for-non-DB.patch b/target/linux/generic/pending-6.18/793-04-net-ethernet-mtk_wed-setup-WDMA_RING_TX-0-for-non-DB.patch
+deleted file mode 100644
+index b95fe147a93..00000000000
+--- a/target/linux/generic/pending-6.18/793-04-net-ethernet-mtk_wed-setup-WDMA_RING_TX-0-for-non-DB.patch
++++ /dev/null
+@@ -1,46 +0,0 @@
+-From: Zhi-Jun You <hujy652@gmail.com>
+-Date: Mon, 26 Oct 2026 17:57:31 +0800
+-Subject: [PATCH] net: ethernet: mtk_wed: setup WDMA_RING_TX(0) for non-DBDC MT7986
+-
+-WDMA_RING_TX(0) is required to set MTK_WED_WDMA_RING_TX for WED RX
+-but on a non-DBDC MT7986 it is never setup because idx is 1.
+-
+-Setting MTK_WED_WDMA_RING_TX with WDMA_RING_TX(1) is not feasible because
+-WED still tries to send through WDMA_RING_TX(0). This is verified with
+-register dump.
+-
+-Fix this by calling mtk_wed_wdma_tx_ring_setup if wed is v2 and
+-rx_ring[0] is not allocated and reset tx_wdma[0] if it's already
+-allocated also add error messages and bail when mtk_wed_start fails.
+-
+-Fixes: 4c5de09eb0d0 ("net: ethernet: mtk_wed: add configure wed wo support")
+-Signed-off-by: Zhi-Jun You <hujy652@gmail.com>
+----
+----
+- drivers/net/ethernet/mediatek/mtk_wed.c | 15 ++++++++++++++-
+- 1 file changed, 14 insertions(+), 1 deletion(-)
+-
+---- a/drivers/net/ethernet/mediatek/mtk_wed.c
+-+++ b/drivers/net/ethernet/mediatek/mtk_wed.c
+-@@ -2345,7 +2345,20 @@ mtk_wed_start(struct mtk_wed_device *dev
+- 
+- 	for (i = 0; i < ARRAY_SIZE(dev->rx_wdma); i++)
+- 		if (!dev->rx_wdma[i].desc)
+--			mtk_wed_wdma_rx_ring_setup(dev, i, 16, false);
+-+			if (mtk_wed_wdma_rx_ring_setup(dev, i, 16, false)) {
+-+				dev_err(dev->hw->dev, "wdma rx ring %d setup failed\n", i);
+-+				return;
+-+			}
+-+
+-+	/*
+-+	 * non-DBDC MT7986 allocates only rx_ring[1] and tx_wdma[1] during setup
+-+	 * but tx_wdma[0] is also needed for WED to function.
+-+	 */
+-+	if (mtk_wed_is_v2(dev->hw) && !dev->rx_ring[0].desc)
+-+		if (mtk_wed_wdma_tx_ring_setup(dev, 0, MTK_WED_WDMA_RING_SIZE, !!dev->tx_wdma[0].desc)) {
+-+			dev_err(dev->hw->dev, "wdma tx ring 0 setup failed\n");
+-+			return;
+-+		}
+- 
+- 	if (dev->wlan.hw_rro) {
+- 		for (i = 0; i < MTK_WED_RX_PAGE_QUEUES; i++) {
+diff --git a/target/linux/generic/pending-6.18/811-pci_disable_usb_common_quirks.patch b/target/linux/generic/pending-6.18/811-pci_disable_usb_common_quirks.patch
+index 4e0360d47fe..12c4b125e24 100644
+--- a/target/linux/generic/pending-6.18/811-pci_disable_usb_common_quirks.patch
++++ b/target/linux/generic/pending-6.18/811-pci_disable_usb_common_quirks.patch
+@@ -37,7 +37,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
+  
+  #define pio_enabled(dev) io_type_enabled(dev, PCI_COMMAND_IO)
+  
+-@@ -1304,3 +1310,4 @@ static void quirk_usb_early_handoff(stru
++@@ -1308,3 +1314,4 @@ static void quirk_usb_early_handoff(stru
+  }
+  DECLARE_PCI_FIXUP_CLASS_FINAL(PCI_ANY_ID, PCI_ANY_ID,
+  			PCI_CLASS_SERIAL_USB, 8, quirk_usb_early_handoff);
+diff --git a/target/linux/generic/pending-6.18/834-ledtrig-libata.patch b/target/linux/generic/pending-6.18/834-ledtrig-libata.patch
+index c427ed2614f..a6ed954cf83 100644
+--- a/target/linux/generic/pending-6.18/834-ledtrig-libata.patch
++++ b/target/linux/generic/pending-6.18/834-ledtrig-libata.patch
+@@ -45,7 +45,7 @@ Signed-off-by: Daniel Golle <daniel@makrotopia.org>
+  	depends on ACPI
+ --- a/drivers/ata/libata-core.c
+ +++ b/drivers/ata/libata-core.c
+-@@ -703,6 +703,17 @@ static inline void ata_set_tf_cdl(struct
++@@ -716,6 +716,17 @@ static inline void ata_set_tf_cdl(struct
+  	qc->flags |= ATA_QCFLAG_HAS_CDL | ATA_QCFLAG_RESULT_TF;
+  }
+  
+@@ -63,7 +63,7 @@ Signed-off-by: Daniel Golle <daniel@makrotopia.org>
+  /**
+   *	ata_build_rw_tf - Build ATA taskfile for given read/write request
+   *	@qc: Metadata associated with the taskfile to build
+-@@ -4917,6 +4928,9 @@ void __ata_qc_complete(struct ata_queued
++@@ -4999,6 +5010,9 @@ void __ata_qc_complete(struct ata_queued
+  		link->active_tag = ATA_TAG_POISON;
+  		ap->nr_active_links--;
+  	}
+@@ -73,7 +73,7 @@ Signed-off-by: Daniel Golle <daniel@makrotopia.org>
+  
+  	/* clear exclusive status */
+  	if (unlikely(qc->flags & ATA_QCFLAG_CLEAR_EXCL &&
+-@@ -5646,6 +5660,9 @@ struct ata_port *ata_port_alloc(struct a
++@@ -5728,6 +5742,9 @@ struct ata_port *ata_port_alloc(struct a
+  	ap->stats.unhandled_irq = 1;
+  	ap->stats.idle_irq = 1;
+  #endif
+@@ -83,7 +83,7 @@ Signed-off-by: Daniel Golle <daniel@makrotopia.org>
+  	ata_sff_port_init(ap);
+  
+  	ata_force_pflags(ap);
+-@@ -5662,6 +5679,12 @@ void ata_port_free(struct ata_port *ap)
++@@ -5744,6 +5761,12 @@ void ata_port_free(struct ata_port *ap)
+  	kfree(ap->pmp_link);
+  	kfree(ap->slave_link);
+  	ida_free(&ata_ida, ap->print_id);
+@@ -96,7 +96,7 @@ Signed-off-by: Daniel Golle <daniel@makrotopia.org>
+  	kfree(ap);
+  }
+  EXPORT_SYMBOL_GPL(ata_port_free);
+-@@ -6112,7 +6135,23 @@ int ata_host_register(struct ata_host *h
++@@ -6194,7 +6217,23 @@ int ata_host_register(struct ata_host *h
+  		WARN_ON(1);
+  		return -EINVAL;
+  	}
+@@ -132,7 +132,7 @@ Signed-off-by: Daniel Golle <daniel@makrotopia.org>
+  
+  /*
+   * Define if arch has non-standard setup.  This is a _PCI_ standard
+-@@ -940,6 +943,10 @@ struct ata_port {
++@@ -944,6 +947,10 @@ struct ata_port {
+  #ifdef CONFIG_ATA_ACPI
+  	struct ata_acpi_gtm	__acpi_init_gtm; /* use ata_acpi_init_gtm() */
+  #endif
+diff --git a/target/linux/generic/pending-6.18/880-leds-st1202-add-hardware-accelerated-blink-support.patch b/target/linux/generic/pending-6.18/880-leds-st1202-add-hardware-accelerated-blink-support.patch
+deleted file mode 100644
+index bad10480ed9..00000000000
+--- a/target/linux/generic/pending-6.18/880-leds-st1202-add-hardware-accelerated-blink-support.patch
++++ /dev/null
+@@ -1,146 +0,0 @@
+-From 35cbd34a6a05cc53882b1b7ca6f338a93ab29fcb Mon Sep 17 00:00:00 2001
+-From: Manuel Fombuena <fombuena@outlook.com>
+-Date: Fri, 14 Aug 2026 10:16:54 +0100
+-Subject: [PATCH] leds: st1202: Add hardware-accelerated blink support
+-
+-Implement blink_set() to enable hardware-accelerated blinking via the
+-timer trigger. The LED1202 pattern engine is used to produce a two-step
+-sequence: full brightness for delay_on, off for delay_off, repeating
+-indefinitely.
+-
+-Requested delays are clamped to the hardware range [22ms, 5610ms] then
+-rounded up to the nearest 22ms step. Clamping before rounding prevents
+-integer overflow in roundup() for extreme input values; since
+-ST1202_MILLIS_PATTERN_DUR_MAX is an exact multiple of
+-ST1202_MILLIS_PATTERN_DUR_MIN, rounding a clamped value cannot exceed
+-the maximum. A zero delay is replaced with the default of 500ms
+-independently for each of delay_on and delay_off.
+-
+-The LED1202 pattern sequencer is global and its timing registers are
+-shared across all channels, so only one blink configuration can be
+-active at a time. Other active channels have their PWM slots zeroed for
+-both pattern steps so they remain dark rather than outputting unintended
+-values when the sequencer runs. The target channel's ILED register is
+-set to full brightness and the channel is enabled, since the timer
+-trigger deactivates the current trigger before calling blink_set which
+-would otherwise leave the channel disabled.
+-
+-Signed-off-by: Manuel Fombuena <fombuena@outlook.com>
+-Link: https://patch.msgid.link/GV1PR08MB84973F79E871176EB387C377C5DA2@GV1PR08MB8497.eurprd08.prod.outlook.com
+-Signed-off-by: Lee Jones <lee@kernel.org>
+----
+- drivers/leds/leds-st1202.c | 89 ++++++++++++++++++++++++++++++++++++++
+- 1 file changed, 89 insertions(+)
+-
+---- a/drivers/leds/leds-st1202.c
+-+++ b/drivers/leds/leds-st1202.c
+-@@ -16,6 +16,7 @@
+- #include <linux/slab.h>
+- #include <linux/string.h>
+- 
+-+#define ST1202_BLINK_DEFAULT_DELAY         500
+- #define ST1202_CHAN_DISABLE_ALL            0x00
+- #define ST1202_CHAN_ENABLE_HIGH            0x03
+- #define ST1202_CHAN_ENABLE_LOW             0x02
+-@@ -276,6 +277,93 @@ static int st1202_led_pattern_set(struct
+- 	return 0;
+- }
+- 
+-+static int st1202_blink_set(struct led_classdev *led_cdev,
+-+			unsigned long *delay_on, unsigned long *delay_off)
+-+{
+-+	struct st1202_led *led = cdev_to_st1202_led(led_cdev);
+-+	struct st1202_chip *chip = led->chip;
+-+	unsigned long on, off;
+-+	int ret;
+-+
+-+	if (!*delay_on)
+-+		*delay_on = ST1202_BLINK_DEFAULT_DELAY;
+-+	if (!*delay_off)
+-+		*delay_off = ST1202_BLINK_DEFAULT_DELAY;
+-+
+-+	on = *delay_on;
+-+	off = *delay_off;
+-+
+-+	on = clamp_val(on, ST1202_MILLIS_PATTERN_DUR_MIN, ST1202_MILLIS_PATTERN_DUR_MAX);
+-+	off = clamp_val(off, ST1202_MILLIS_PATTERN_DUR_MIN, ST1202_MILLIS_PATTERN_DUR_MAX);
+-+	on = roundup(on, ST1202_MILLIS_PATTERN_DUR_MIN);
+-+	off = roundup(off, ST1202_MILLIS_PATTERN_DUR_MIN);
+-+
+-+	guard(mutex)(&chip->lock);
+-+
+-+	ret = st1202_write_reg(chip, ST1202_CONFIG_REG, ST1202_CONFIG_REG_SHFT);
+-+	if (ret)
+-+		return ret;
+-+
+-+	/* Zero out PWM for all other active channels to prevent them from blinking */
+-+	for (int chan = 0; chan < ST1202_MAX_LEDS; chan++) {
+-+		if (!chip->leds[chan].is_active || chan == led->led_num)
+-+			continue;
+-+
+-+		ret = st1202_pwm_pattern_write(chip, chan, 0, LED_OFF);
+-+		if (ret)
+-+			return ret;
+-+
+-+		ret = st1202_pwm_pattern_write(chip, chan, 1, LED_OFF);
+-+		if (ret)
+-+			return ret;
+-+	}
+-+
+-+	ret = st1202_pwm_pattern_write(chip, led->led_num, 0, ST1202_PATTERN_PWM_FULL);
+-+	if (ret)
+-+		return ret;
+-+
+-+	ret = st1202_pwm_pattern_write(chip, led->led_num, 1, LED_OFF);
+-+	if (ret)
+-+		return ret;
+-+
+-+	ret = st1202_duration_pattern_write(chip, 0, on);
+-+	if (ret)
+-+		return ret;
+-+
+-+	ret = st1202_duration_pattern_write(chip, 1, off);
+-+	if (ret)
+-+		return ret;
+-+
+-+	for (int pattern = 2; pattern < ST1202_MAX_PATTERNS; pattern++) {
+-+		ret = st1202_write_reg(chip, ST1202_PATTERN_DUR + pattern, 0);
+-+		if (ret)
+-+			return ret;
+-+	}
+-+
+-+	ret = st1202_write_reg(chip, ST1202_PATTERN_REP, U8_MAX);
+-+	if (ret)
+-+		return ret;
+-+
+-+	ret = st1202_write_reg(chip, ST1202_ILED_REG0 + led->led_num, U8_MAX);
+-+	if (ret)
+-+		return ret;
+-+
+-+	ret = __st1202_channel_set(chip, led->led_num, true);
+-+	if (ret)
+-+		return ret;
+-+
+-+	ret = st1202_write_reg(chip, ST1202_CONFIG_REG,
+-+				ST1202_CONFIG_REG_PATSR | ST1202_CONFIG_REG_PATS |
+-+				ST1202_CONFIG_REG_SHFT);
+-+	if (ret)
+-+		return ret;
+-+
+-+	*delay_on = on;
+-+	*delay_off = off;
+-+
+-+	return 0;
+-+}
+-+
+- static int st1202_dt_init(struct st1202_chip *chip)
+- {
+- 	struct device *dev = &chip->client->dev;
+-@@ -302,6 +390,7 @@ static int st1202_dt_init(struct st1202_
+- 		led->led_cdev.pattern_set = st1202_led_pattern_set;
+- 		led->led_cdev.pattern_clear = st1202_led_pattern_clear;
+- 		led->led_cdev.default_trigger = "pattern";
+-+		led->led_cdev.blink_set = st1202_blink_set;
+- 		led->led_cdev.brightness_set = st1202_brightness_set;
+- 		led->led_cdev.brightness_get = st1202_brightness_get;
+- 	}
+diff --git a/target/linux/generic/pending-6.18/897-05-net-pse-pd-si3474-report-over-current-faults-via-INTb.patch b/target/linux/generic/pending-6.18/897-05-net-pse-pd-si3474-report-over-current-faults-via-INTb.patch
+index 7bf0015fb86..a3ba8354aa4 100644
+--- a/target/linux/generic/pending-6.18/897-05-net-pse-pd-si3474-report-over-current-faults-via-INTb.patch
++++ b/target/linux/generic/pending-6.18/897-05-net-pse-pd-si3474-report-over-current-faults-via-INTb.patch
+@@ -124,7 +124,7 @@ Signed-off-by: Daniel Golle <daniel@makrotopia.org>
+  
+  	return 0;
+  }
+-@@ -309,6 +351,8 @@ static int si3474_pi_enable(struct pse_c
++@@ -319,6 +361,8 @@ static int si3474_pi_enable(struct pse_c
+  	if (ret)
+  		return ret;
+  
+@@ -133,7 +133,7 @@ Signed-off-by: Daniel Golle <daniel@makrotopia.org>
+  	/* DETECT_CLASS_ENABLE must be set when using AUTO mode,
+  	 * otherwise PI does not power up - datasheet section 2.10.2
+  	 */
+-@@ -346,6 +390,8 @@ static int si3474_pi_disable(struct pse_
++@@ -361,6 +405,8 @@ static int si3474_pi_disable(struct pse_
+  	if (ret)
+  		return ret;
+  
+@@ -142,7 +142,7 @@ Signed-off-by: Daniel Golle <daniel@makrotopia.org>
+  	return 0;
+  }
+  
+-@@ -453,6 +499,128 @@ static int si3474_pi_get_actual_pw(struc
++@@ -468,6 +514,128 @@ static int si3474_pi_get_actual_pw(struc
+  	return DIV_ROUND_CLOSEST_ULL(tmp_64, 1000000000);
+  }
+  
+@@ -271,7 +271,7 @@ Signed-off-by: Daniel Golle <daniel@makrotopia.org>
+  static const struct pse_controller_ops si3474_ops = {
+  	.setup_pi_matrix = si3474_setup_pi_matrix,
+  	.pi_enable = si3474_pi_enable,
+-@@ -546,7 +714,10 @@ static int si3474_i2c_probe(struct i2c_c
++@@ -559,7 +727,10 @@ static int si3474_i2c_probe(struct i2c_c
+  		return ret;
+  	}
+  
+diff --git a/target/linux/generic/pending-6.18/967-36-net-phy-Add-driver-for-Motorcomm-Quad-2.5GbE-phy.patch b/target/linux/generic/pending-6.18/967-36-net-phy-Add-driver-for-Motorcomm-Quad-2.5GbE-phy.patch
+index b30c2cb4b1a..0a2b5fd45e2 100644
+--- a/target/linux/generic/pending-6.18/967-36-net-phy-Add-driver-for-Motorcomm-Quad-2.5GbE-phy.patch
++++ b/target/linux/generic/pending-6.18/967-36-net-phy-Add-driver-for-Motorcomm-Quad-2.5GbE-phy.patch
+@@ -1707,7 +1707,7 @@ changes in v2:
+  
+ --- a/drivers/net/phy/phy-c45.c
+ +++ b/drivers/net/phy/phy-c45.c
+-@@ -1408,6 +1408,61 @@ int genphy_c45_fast_retrain(struct phy_d
++@@ -1444,6 +1444,61 @@ int genphy_c45_fast_retrain(struct phy_d
+  EXPORT_SYMBOL_GPL(genphy_c45_fast_retrain);
+  
+  /**
+diff --git a/target/linux/qualcommbe/patches-6.18/0919-net-qcom-ppe-track-tx-dma-mappings.patch b/target/linux/qualcommbe/patches-6.18/0919-net-qcom-ppe-track-tx-dma-mappings.patch
+new file mode 100644
+index 00000000000..bd6c0cc5697
+--- /dev/null
++++ b/target/linux/qualcommbe/patches-6.18/0919-net-qcom-ppe-track-tx-dma-mappings.patch
+@@ -0,0 +1,915 @@
++From: Beam WRT maintainers
++Subject: [PATCH] net: qualcomm: ppe: keep TX DMA handles until completion
++
++Save the address, length and map type for each successfully mapped TX
++segment. Keep mappings in preallocated ring slots until completion. Return the first slot on the last completion and use the
++same mappings for completion, teardown and partial-map rollback.
++
++--- a/drivers/net/ethernet/qualcomm/ppe/edma_tx.c
+++++ b/drivers/net/ethernet/qualcomm/ppe/edma_tx.c
++@@ -139,6 +139,62 @@
++ 	}
++ }
++ 
+++static void edma_tx_unmap(struct device *dev, struct edma_tx_slot *slots,
+++			  unsigned int start, unsigned int count)
+++{
+++	while (count) {
+++		struct edma_tx_slot *slot = &slots[(start + --count) & EDMA_TX_RING_SIZE_MASK];
+++
+++		if (slot->pool_id)
+++			dma_unmap_page(dev, slot->addr, slot->len, DMA_TO_DEVICE);
+++		else
+++			dma_unmap_single(dev, slot->addr, slot->len, DMA_TO_DEVICE);
+++		smp_store_release(&slot->len, 0);
+++	}
+++}
+++
+++void edma_tx_release(struct device *dev, struct edma_tx_slot *first)
+++{
+++	struct sk_buff *skb = smp_load_acquire(&first->skb);
+++	unsigned int start = first->first_idx;
+++
+++	if (WARN_ON_ONCE(!skb))
+++		return;
+++	first->skb = NULL;
+++	edma_tx_unmap(dev, first - start, start, first->count);
+++	dev_kfree_skb_any(skb);
+++}
+++
+++static bool edma_tx_map_skb(struct device *dev, struct edma_tx_slot *slots,
+++			    u32 start, unsigned int *count, struct sk_buff *skb)
+++{
+++	unsigned int i, len;
+++
+++	for (i = 0; i <= skb_shinfo(skb)->nr_frags; i++) {
+++		const skb_frag_t *frag = i ? &skb_shinfo(skb)->frags[i - 1] : NULL;
+++		struct edma_tx_slot *map;
+++		dma_addr_t addr;
+++
+++		len = frag ? skb_frag_size(frag) : skb_headlen(skb);
+++		if (!len)
+++			continue;
+++		if (len > EDMA_TXDESC_DATA_LEN_MASK)
+++			return false;
+++		if (frag)
+++			addr = skb_frag_dma_map(dev, frag, 0, len, DMA_TO_DEVICE);
+++		else
+++			addr = dma_map_single(dev, skb->data, len, DMA_TO_DEVICE);
+++		if (dma_mapping_error(dev, addr))
+++			return false;
+++		map = &slots[(start + (*count)++) & EDMA_TX_RING_SIZE_MASK];
+++		map->addr = addr;
+++		map->len = len;
+++		/* Pool zero denotes a linear mapping, 1..n a page fragment. */
+++		map->pool_id = i;
+++	}
+++	return true;
+++}
+++
++ /**
++  * edma_tx_complete - Reap Tx completion descriptors.
++  * @work_to_do: Work to do.
++@@ -160,7 +216,7 @@
++ 	struct edma_txcmpl_desc *txcmpl;
++ 	u32 prod_idx = 0, more_bit = 0;
++ 	struct netdev_queue *nq;
++-	struct sk_buff *skb;
+++	struct edma_tx_slot *first;
++ 	u32 reg;
++ 
++ 	cons_idx = txcmpl_ring->cons_idx;
++@@ -194,7 +250,7 @@
++ 	txcmpl = EDMA_TXCMPL_DESC(txcmpl_ring, cons_idx);
++ 
++ 	while (likely(avail--)) {
++-		/* The last descriptor holds the SKB pointer for scattered frames.
+++		/* The last descriptor holds the mapping cookie for the whole packet.
++ 		 * So skip the descriptors with more bit set.
++ 		 */
++ 		more_bit = EDMA_TXCMPL_MORE_BIT_GET(txcmpl);
++@@ -207,9 +263,9 @@
++ 			continue;
++ 		}
++ 
++-		/* Find and free the skb for Tx completion. */
++-		skb = (struct sk_buff *)EDMA_TXCMPL_OPAQUE_GET(txcmpl);
++-		if (unlikely(!skb)) {
+++		/* Release all the segments before freeing the skb. */
+++		first = (struct edma_tx_slot *)EDMA_TXCMPL_OPAQUE_GET(txcmpl);
+++		if (unlikely(!first)) {
++ 			if (net_ratelimit())
++ 				dev_warn(dev, "Invalid cons_idx:%u prod_idx:%u word2:%x word3:%x\n",
++ 					 cons_idx, prod_idx, txcmpl->word2, txcmpl->word3);
++@@ -218,25 +274,6 @@
++ 			++txcmpl_stats->invalid_buffer;
++ 			u64_stats_update_end(&txcmpl_stats->syncp);
++ 		} else {
++-
++-			/* Retrieve pool id for unmapping.
++-			 * 0 for linear skb and (pool id - 1) represents nr_frag index.
++-			 */
++-			if (!EDMA_TXCOMP_POOL_ID_GET(txcmpl)) {
++-				dma_unmap_single(dev, virt_to_phys(skb->data),
++-						 skb_headlen(skb), DMA_TO_DEVICE);
++-			} else {
++-				u8 frag_index = (EDMA_TXCOMP_POOL_ID_GET(txcmpl) - 1);
++-				skb_frag_t *frag = &skb_shinfo(skb)->frags[frag_index];
++-
++-				dma_unmap_page(dev, virt_to_phys(frag),
++-					       PAGE_SIZE, DMA_TO_DEVICE);
++-			}
++-
++-			dev_dbg(dev, "TXCMPL: skb:%pK, skb->len %d, skb->data_len %d, cons_idx:%d prod_idx:%d word2:0x%x word3:0x%x\n",
++-				skb, skb->len, skb->data_len, cons_idx, prod_idx,
++-				txcmpl->word2, txcmpl->word3);
++-
++ 			txcmpl_errors = EDMA_TXCOMP_RING_ERROR_GET(txcmpl->word3);
++ 			if (unlikely(txcmpl_errors)) {
++ 				if (net_ratelimit())
++@@ -248,7 +285,7 @@
++ 				u64_stats_update_end(&txcmpl_stats->syncp);
++ 			}
++ 
++-			dev_kfree_skb(skb);
+++			edma_tx_release(dev, first);
++ 		}
++ 
++ 		cons_idx = ((cons_idx + 1) & EDMA_TX_RING_SIZE_MASK);
++@@ -269,7 +306,9 @@
++ 	 */
++ 	if (unlikely(!edma_ctx->tx_requeue_stop)) {
++ 		cpu_id = smp_processor_id();
++-		nq = netdev_get_tx_queue(txcmpl_ring->napi.dev, cpu_id);
+++		/* Pair with the stop-and-recheck in edma_port_xmit(). */
+++		smp_mb();
+++		nq = netdev_get_tx_queue(txcmpl_ring->napi.dev, txcmpl_ring->queue);
++ 		if (unlikely(netif_tx_queue_stopped(nq)) &&
++ 		    netif_carrier_ok(txcmpl_ring->napi.dev)) {
++ 			dev_dbg(dev, "Waking queue number %d, for interface %s\n",
++@@ -292,7 +331,7 @@
++  */
++ int edma_tx_napi_poll(struct napi_struct *napi, int budget)
++ {
++-	struct edma_txcmpl_ring *txcmpl_ring = (struct edma_txcmpl_ring *)napi;
+++	struct edma_txcmpl_ring *txcmpl_ring = container_of(napi, struct edma_txcmpl_ring, napi);
++ 	struct ppe_device *ppe_dev = edma_ctx->ppe_dev;
++ 	struct regmap *regmap = ppe_dev->regmap;
++ 	u32 txcmpl_intr_status;
++@@ -344,99 +383,6 @@
++ 	}
++ 
++ 	return IRQ_HANDLED;
++-}
++-
++-static void edma_tx_dma_unmap_frags(struct sk_buff *skb, u32 nr_frags)
++-{
++-	struct ppe_device *ppe_dev = edma_ctx->ppe_dev;
++-	struct device *dev = ppe_dev->dev;
++-	u32 buf_len = 0;
++-	u8 i = 0;
++-
++-	for (i = 0; i < skb_shinfo(skb)->nr_frags - nr_frags; i++) {
++-		skb_frag_t *frag = &skb_shinfo(skb)->frags[i];
++-
++-		/* DMA mapping was not done for zero size segments. */
++-		buf_len = skb_frag_size(frag);
++-		if (unlikely(buf_len == 0))
++-			continue;
++-
++-		dma_unmap_page(dev, virt_to_phys(frag), PAGE_SIZE,
++-			       DMA_TO_DEVICE);
++-	}
++-}
++-
++-static u32 edma_tx_skb_nr_frags(struct edma_txdesc_ring *txdesc_ring,
++-				struct edma_txdesc_pri **txdesc, struct sk_buff *skb,
++-				u32 *hw_next_to_use, u32 *invalid_frag)
++-{
++-	u32 nr_frags = 0, buf_len = 0, num_descs = 0, start_idx = 0, end_idx = 0;
++-	struct ppe_device *ppe_dev = edma_ctx->ppe_dev;
++-	u32 start_hw_next_to_use = *hw_next_to_use;
++-	struct edma_txdesc_pri *txd = *txdesc;
++-	struct device *dev = ppe_dev->dev;
++-	u8 i = 0;
++-
++-	/* Hold onto the index mapped to *txdesc.
++-	 * This will be the index previous to that of current *hw_next_to_use.
++-	 */
++-	start_idx = (((*hw_next_to_use) + EDMA_TX_RING_SIZE_MASK)
++-		& EDMA_TX_RING_SIZE_MASK);
++-
++-	/* Handle if the skb has nr_frags. */
++-	nr_frags = skb_shinfo(skb)->nr_frags;
++-	num_descs = nr_frags;
++-	i = 0;
++-
++-	while (nr_frags--) {
++-		skb_frag_t *frag = &skb_shinfo(skb)->frags[i];
++-		dma_addr_t buff_addr;
++-
++-		buf_len = skb_frag_size(frag);
++-
++-		/* Zero size segment can lead EDMA HW to hang so, we don't want to
++-		 * process them. Zero size segment can happen during TSO operation
++-		 * if there is nothing but header in the primary segment.
++-		 */
++-		if (unlikely(buf_len == 0)) {
++-			num_descs--;
++-			i++;
++-			continue;
++-		}
++-
++-		/* Setting the MORE bit on the previous Tx descriptor.
++-		 * Note: We will flush this descriptor as well later.
++-		 */
++-		EDMA_TXDESC_MORE_BIT_SET(txd, 1);
++-		EDMA_TXDESC_ENDIAN_SET(txd);
++-
++-		txd = EDMA_TXDESC_PRI_DESC(txdesc_ring, *hw_next_to_use);
++-		memset(txd, 0, sizeof(struct edma_txdesc_pri));
++-		buff_addr = skb_frag_dma_map(dev, frag, 0, buf_len,
++-					     DMA_TO_DEVICE);
++-		if (dma_mapping_error(dev, buff_addr)) {
++-			dev_dbg(dev, "Unable to dma first descriptor for nr_frags tx\n");
++-			*hw_next_to_use = start_hw_next_to_use;
++-			*invalid_frag = nr_frags;
++-			return 0;
++-		}
++-
++-		EDMA_TXDESC_BUFFER_ADDR_SET(txd, buff_addr);
++-		EDMA_TXDESC_DATA_LEN_SET(txd, buf_len);
++-		EDMA_TXDESC_POOL_ID_SET(txd, (i + 1));
++-
++-		*hw_next_to_use = ((*hw_next_to_use + 1) & EDMA_TX_RING_SIZE_MASK);
++-		i++;
++-	}
++-
++-	EDMA_TXDESC_ENDIAN_SET(txd);
++-
++-	/* This will be the index previous to that of current *hw_next_to_use. */
++-	end_idx = (((*hw_next_to_use) + EDMA_TX_RING_SIZE_MASK) & EDMA_TX_RING_SIZE_MASK);
++-
++-	*txdesc = txd;
++-
++-	return num_descs;
++ }
++ 
++ static void edma_tx_fill_desc(struct edma_port_priv *port_priv,
++@@ -522,216 +468,6 @@
++ 	EDMA_DST_INFO_SET(txd, port_id);
++ }
++ 
++-static struct edma_txdesc_pri *edma_tx_skb_first_desc(struct edma_port_priv *port_priv,
++-						      struct edma_txdesc_ring *txdesc_ring,
++-						      struct sk_buff *skb, u32 *hw_next_to_use,
++-						      struct edma_port_tx_stats *stats,
++-						      int src_vp)
++-{
++-	struct ppe_device *ppe_dev = edma_ctx->ppe_dev;
++-	struct edma_txdesc_pri *txd = NULL;
++-	struct device *dev = ppe_dev->dev;
++-	dma_addr_t buff_addr;
++-	u32 buf_len = 0;
++-
++-	/* Get the packet length. */
++-	buf_len = skb_headlen(skb);
++-	txd = EDMA_TXDESC_PRI_DESC(txdesc_ring, *hw_next_to_use);
++-	memset(txd, 0, sizeof(struct edma_txdesc_pri));
++-
++-	/* Set the data pointer as the buffer address in the descriptor. */
++-	buff_addr = dma_map_single(dev, skb->data, buf_len, DMA_TO_DEVICE);
++-	if (dma_mapping_error(dev, buff_addr)) {
++-		dev_dbg(dev, "Unable to dma first descriptor for tx\n");
++-		return NULL;
++-	}
++-
++-	EDMA_TXDESC_BUFFER_ADDR_SET(txd, buff_addr);
++-	EDMA_TXDESC_POOL_ID_SET(txd, 0);
++-	edma_tx_fill_desc(port_priv, txd, skb, stats, src_vp);
++-
++-	/* Set packet length in the descriptor. */
++-	EDMA_TXDESC_DATA_LEN_SET(txd, buf_len);
++-	*hw_next_to_use = (*hw_next_to_use + 1) & EDMA_TX_RING_SIZE_MASK;
++-
++-	return txd;
++-}
++-
++-static void edma_tx_handle_dma_err(struct sk_buff *skb, u32 num_sg_frag_list)
++-{
++-	struct ppe_device *ppe_dev = edma_ctx->ppe_dev;
++-	struct device *dev = ppe_dev->dev;
++-	struct sk_buff *iter_skb = NULL;
++-	u32 cnt_sg_frag_list = 0;
++-
++-	/* Walk through all fraglist skbs. */
++-	skb_walk_frags(skb, iter_skb) {
++-		if (skb_headlen(iter_skb)) {
++-			dma_unmap_single(dev, virt_to_phys(iter_skb->data),
++-					 skb_headlen(iter_skb), DMA_TO_DEVICE);
++-			cnt_sg_frag_list += 1;
++-		}
++-
++-		if (cnt_sg_frag_list == num_sg_frag_list)
++-			return;
++-
++-		/* skb fraglist skb had nr_frags, unmap that memory. */
++-		u32 nr_frags = skb_shinfo(iter_skb)->nr_frags;
++-
++-		if (nr_frags == 0)
++-			continue;
++-
++-		for (int i = 0; i < nr_frags; i++) {
++-			skb_frag_t *frag = &skb_shinfo(iter_skb)->frags[i];
++-
++-			/* DMA mapping was not done for zero size segments. */
++-			if (unlikely(skb_frag_size(frag) == 0))
++-				continue;
++-
++-			dma_unmap_page(dev, virt_to_phys(frag),
++-				       PAGE_SIZE, DMA_TO_DEVICE);
++-			cnt_sg_frag_list += 1;
++-			if (cnt_sg_frag_list == num_sg_frag_list)
++-				return;
++-		}
++-	}
++-}
++-
++-static u32 edma_tx_skb_sg_fill_desc(struct edma_txdesc_ring *txdesc_ring,
++-				    struct edma_txdesc_pri **txdesc,
++-				    struct sk_buff *skb, u32 *hw_next_to_use,
++-				    struct edma_port_tx_stats *stats)
++-{
++-	struct ppe_device *ppe_dev = edma_ctx->ppe_dev;
++-	u32 start_hw_next_to_use = 0, invalid_frag = 0;
++-	struct edma_txdesc_pri *txd = *txdesc;
++-	struct device *dev = ppe_dev->dev;
++-	struct sk_buff *iter_skb = NULL;
++-	u32 buf_len = 0, num_descs = 0;
++-	u32 num_sg_frag_list = 0;
++-
++-	/* Head skb processed already. */
++-	num_descs++;
++-
++-	/* Process skb with nr_frags. */
++-	if (unlikely(skb_shinfo(skb)->nr_frags)) {
++-		num_descs += edma_tx_skb_nr_frags(txdesc_ring, &txd, skb,
++-						  hw_next_to_use, &invalid_frag);
++-		if (unlikely(!num_descs)) {
++-			dev_dbg(dev, "No descriptor available for ring %d\n", txdesc_ring->id);
++-			edma_tx_dma_unmap_frags(skb, invalid_frag);
++-			*txdesc = NULL;
++-			return num_descs;
++-		}
++-
++-		u64_stats_update_begin(&stats->syncp);
++-		stats->tx_nr_frag_pkts++;
++-		u64_stats_update_end(&stats->syncp);
++-	}
++-
++-	/* Process skb if it has frag_list */
++-	if (unlikely(skb_has_frag_list(skb))) {
++-		struct edma_txdesc_pri *start_desc = NULL;
++-		u32 start_idx = 0, end_idx = 0;
++-
++-		/* Hold onto the index mapped to txd.
++-		 * This will be the index previous to that of current *hw_next_to_use.
++-		 */
++-		start_idx = (((*hw_next_to_use) + EDMA_TX_RING_SIZE_MASK)
++-			     & EDMA_TX_RING_SIZE_MASK);
++-		start_desc = txd;
++-		start_hw_next_to_use = *hw_next_to_use;
++-
++-		/* Walk through all fraglist skbs. */
++-		skb_walk_frags(skb, iter_skb) {
++-			dma_addr_t buff_addr;
++-			u32 num_nr_frag = 0;
++-
++-			/* This case could happen during the packet decapsulation.
++-			 * All header content might be removed.
++-			 */
++-			buf_len = skb_headlen(iter_skb);
++-			if (unlikely(buf_len == 0))
++-				goto skip_primary;
++-
++-			/* We make sure to flush this descriptor later. */
++-			EDMA_TXDESC_MORE_BIT_SET(txd, 1);
++-			EDMA_TXDESC_ENDIAN_SET(txd);
++-
++-			txd = EDMA_TXDESC_PRI_DESC(txdesc_ring, *hw_next_to_use);
++-			memset(txd, 0, sizeof(struct edma_txdesc_pri));
++-			buff_addr = dma_map_single(dev, iter_skb->data,
++-						   buf_len, DMA_TO_DEVICE);
++-			if (dma_mapping_error(dev, buff_addr)) {
++-				dev_dbg(dev, "Unable to dma for fraglist\n");
++-				goto dma_err;
++-			}
++-
++-			EDMA_TXDESC_BUFFER_ADDR_SET(txd, buff_addr);
++-			EDMA_TXDESC_DATA_LEN_SET(txd, buf_len);
++-			EDMA_TXDESC_POOL_ID_SET(txd, 0);
++-
++-			*hw_next_to_use = (*hw_next_to_use + 1) & EDMA_TX_RING_SIZE_MASK;
++-			num_descs += 1;
++-			num_sg_frag_list += 1;
++-
++-			/* skb fraglist skb can have nr_frags. */
++-skip_primary:
++-			if (unlikely(skb_shinfo(iter_skb)->nr_frags)) {
++-				num_nr_frag = edma_tx_skb_nr_frags(txdesc_ring, &txd,
++-								   iter_skb, hw_next_to_use,
++-								   &invalid_frag);
++-				if (unlikely(!num_nr_frag)) {
++-					dev_dbg(dev, "No descriptor available for ring %d\n",
++-						txdesc_ring->id);
++-					edma_tx_dma_unmap_frags(iter_skb, invalid_frag);
++-					goto dma_err;
++-				}
++-
++-				num_descs += num_nr_frag;
++-				num_sg_frag_list += num_nr_frag;
++-
++-				/* Update fraglist with nr_frag stats. */
++-				u64_stats_update_begin(&stats->syncp);
++-				stats->tx_fraglist_with_nr_frags_pkts++;
++-				u64_stats_update_end(&stats->syncp);
++-			}
++-		}
++-
++-		EDMA_TXDESC_ENDIAN_SET(txd);
++-
++-		/* This will be the index previous to
++-		 * that of current *hw_next_to_use.
++-		 */
++-		end_idx = (((*hw_next_to_use) + EDMA_TX_RING_SIZE_MASK) &
++-			   EDMA_TX_RING_SIZE_MASK);
++-
++-		/* Update frag_list stats. */
++-		u64_stats_update_begin(&stats->syncp);
++-		stats->tx_fraglist_pkts++;
++-		u64_stats_update_end(&stats->syncp);
++-	}
++-
++-	dev_dbg(dev, "skb:%pK num_descs_filled: %u, nr_frags %u, frag_list fragments %u\n",
++-		skb, num_descs, skb_shinfo(skb)->nr_frags, num_sg_frag_list);
++-
++-	*txdesc = txd;
++-
++-	return num_descs;
++-
++-dma_err:
++-	if (!num_sg_frag_list)
++-		goto reset_state;
++-
++-	edma_tx_handle_dma_err(skb, num_sg_frag_list);
++-
++-reset_state:
++-	*hw_next_to_use = start_hw_next_to_use;
++-	*txdesc = NULL;
++-
++-	return 0;
++-}
++-
++ static u32 edma_tx_avail_desc(struct edma_txdesc_ring *txdesc_ring,
++ 			      u32 hw_next_to_use)
++ {
++@@ -748,6 +484,28 @@
++ 				      hw_next_to_use, EDMA_TX_RING_SIZE);
++ 
++ 	return avail;
+++}
+++
+++/* Hardware can consume a descriptor before its TX completion reaches NAPI. */
+++static bool edma_tx_slots_available(struct edma_txdesc_ring *ring, u32 needed)
+++{
+++	u32 i;
+++
+++	for (i = 0; i < needed; i++) {
+++		u32 idx = (ring->prod_idx + i) & EDMA_TX_RING_SIZE_MASK;
+++
+++		if (smp_load_acquire(&ring->slots[idx].len))
+++			return false;
+++	}
+++	return true;
+++}
+++
+++bool edma_tx_can_retry(struct edma_txdesc_ring *ring, struct sk_buff *skb)
+++{
+++	u32 needed = skb_is_nonlinear(skb) ? edma_tx_num_descs_for_sg(skb) : 1;
+++
+++	return edma_tx_avail_desc(ring, ring->prod_idx) >= needed &&
+++	       edma_tx_slots_available(ring, needed);
++ }
++ 
++ /**
++@@ -766,135 +524,87 @@
++ 				      struct sk_buff *skb, struct edma_txdesc_ring *txdesc_ring,
++ 				struct edma_port_tx_stats *stats, int src_vp)
++ {
+++	struct edma_port_priv *port_priv = netdev_priv(netdev);
++ 	struct edma_txdesc_stats *txdesc_stats = &txdesc_ring->txdesc_stats;
++-	struct edma_port_priv *port_priv = netdev_priv(netdev);
++-	u32 num_tx_desc_needed = 0, num_desc_filled = 0;
++ 	struct ppe_device *ppe_dev = edma_ctx->ppe_dev;
++-	struct ppe_port *port = port_priv->ppe_port;
++-	struct regmap *regmap = ppe_dev->regmap;
++-	struct edma_txdesc_pri *txdesc = NULL;
++ 	struct device *dev = ppe_dev->dev;
++-	int port_id = port->port_id;
++-	u32 hw_next_to_use = 0;
++-	u32 reg;
++-
++-	hw_next_to_use = txdesc_ring->prod_idx;
++-
++-	if (unlikely(!(txdesc_ring->avail_desc)))  {
++-		txdesc_ring->avail_desc = edma_tx_avail_desc(txdesc_ring,
++-							     hw_next_to_use);
++-		if (unlikely(!txdesc_ring->avail_desc)) {
++-			netdev_dbg(netdev, "No available descriptors are present at %d ring\n",
++-				   txdesc_ring->id);
++-
++-			u64_stats_update_begin(&txdesc_stats->syncp);
++-			++txdesc_stats->no_desc_avail;
++-			u64_stats_update_end(&txdesc_stats->syncp);
++-			return EDMA_TX_FAIL_NO_DESC;
++-		}
++-	}
++-
++-	/* Process head skb for linear skb.
++-	 * Process head skb + nr_frags + fraglist for non linear skb.
++-	 */
++-	if (likely(!skb_is_nonlinear(skb))) {
++-		txdesc = edma_tx_skb_first_desc(port_priv, txdesc_ring, skb,
++-						&hw_next_to_use, stats, src_vp);
++-		if (unlikely(!txdesc)) {
++-			netdev_dbg(netdev, "No descriptor available for ring %d\n",
++-				   txdesc_ring->id);
++-			u64_stats_update_begin(&txdesc_stats->syncp);
++-			++txdesc_stats->no_desc_avail;
++-			u64_stats_update_end(&txdesc_stats->syncp);
++-			return EDMA_TX_FAIL_NO_DESC;
++-		}
++-
++-		EDMA_TXDESC_ENDIAN_SET(txdesc);
++-		num_desc_filled++;
++-	} else {
++-		num_tx_desc_needed = edma_tx_num_descs_for_sg(skb);
++-
++-		/* HW does not support TSO for packets with more than 32 segments.
++-		 * HW hangs up if it sees more than 32 segments. Kernel Perform GSO
++-		 * for such packets with netdev gso_max_segs set to 32.
++-		 */
++-		if (unlikely(num_tx_desc_needed > EDMA_TX_TSO_SEG_MAX)) {
++-			netdev_dbg(netdev, "Number of segments %u more than %u for %d ring\n",
++-				   num_tx_desc_needed, EDMA_TX_TSO_SEG_MAX, txdesc_ring->id);
++-			u64_stats_update_begin(&txdesc_stats->syncp);
++-			++txdesc_stats->tso_max_seg_exceed;
++-			u64_stats_update_end(&txdesc_stats->syncp);
++-
++-			u64_stats_update_begin(&stats->syncp);
++-			stats->tx_tso_drop_pkts++;
++-			u64_stats_update_end(&stats->syncp);
++-
++-			return EDMA_TX_FAIL;
++-		}
++-
++-		if (unlikely(num_tx_desc_needed > txdesc_ring->avail_desc)) {
++-			txdesc_ring->avail_desc = edma_tx_avail_desc(txdesc_ring,
++-								     hw_next_to_use);
++-			if (num_tx_desc_needed > txdesc_ring->avail_desc) {
++-				u64_stats_update_begin(&txdesc_stats->syncp);
++-				++txdesc_stats->no_desc_avail;
++-				u64_stats_update_end(&txdesc_stats->syncp);
++-				netdev_dbg(netdev, "Not enough available descriptors are present at %d ring for SG packet. Needed %d, currently available %d\n",
++-					   txdesc_ring->id, num_tx_desc_needed,
++-					   txdesc_ring->avail_desc);
++-				return EDMA_TX_FAIL_NO_DESC;
++-			}
++-		}
++-
++-		txdesc = edma_tx_skb_first_desc(port_priv, txdesc_ring, skb,
++-						&hw_next_to_use, stats, src_vp);
++-		if (unlikely(!txdesc)) {
++-			netdev_dbg(netdev, "No non-linear descriptor available for ring %d\n",
++-				   txdesc_ring->id);
++-			u64_stats_update_begin(&txdesc_stats->syncp);
++-			++txdesc_stats->no_desc_avail;
++-			u64_stats_update_end(&txdesc_stats->syncp);
++-			return EDMA_TX_FAIL_NO_DESC;
++-		}
++-
++-		num_desc_filled = edma_tx_skb_sg_fill_desc(txdesc_ring,
++-							   &txdesc, skb, &hw_next_to_use, stats);
++-		if (unlikely(!txdesc)) {
++-			netdev_dbg(netdev, "No descriptor available for ring %d\n",
++-				   txdesc_ring->id);
++-			dma_unmap_single(dev, virt_to_phys(skb->data),
++-					 skb_headlen(skb), DMA_TO_DEVICE);
++-			u64_stats_update_begin(&txdesc_stats->syncp);
++-			++txdesc_stats->no_desc_avail;
++-			u64_stats_update_end(&txdesc_stats->syncp);
++-			return EDMA_TX_FAIL_NO_DESC;
++-		}
++-	}
++-
++-	/* Set the skb pointer to the descriptor's opaque field/s
++-	 * on the last descriptor of the packet/SG packet.
++-	 */
++-	EDMA_TXDESC_OPAQUE_SET(txdesc, skb);
++-
++-	/* Update producer index. */
++-	txdesc_ring->prod_idx = hw_next_to_use & EDMA_TXDESC_PROD_IDX_MASK;
++-	txdesc_ring->avail_desc -= num_desc_filled;
++-
++-	netdev_dbg(netdev, "%s: skb:%pK tx_ring:%u proto:0x%x skb->len:%d\n port:%u prod_idx:%u ip_summed:0x%x\n",
++-		   netdev->name, skb, txdesc_ring->id, ntohs(skb->protocol),
++-		 skb->len, port_id, hw_next_to_use, skb->ip_summed);
++-
+++	unsigned int bytes = skb->len, needed, i, child_frags = 0;
+++	u32 start = txdesc_ring->prod_idx, next = start;
+++	unsigned int count = 0;
+++	struct edma_tx_slot *first;
+++	struct sk_buff *child;
+++
+++	needed = skb_is_nonlinear(skb) ? edma_tx_num_descs_for_sg(skb) : 1;
+++	if (unlikely(needed > EDMA_TX_TSO_SEG_MAX)) {
+++		u64_stats_update_begin(&txdesc_stats->syncp);
+++		txdesc_stats->tso_max_seg_exceed++;
+++		u64_stats_update_end(&txdesc_stats->syncp);
+++		u64_stats_update_begin(&stats->syncp);
+++		stats->tx_tso_drop_pkts++;
+++		u64_stats_update_end(&stats->syncp);
+++		return EDMA_TX_FAIL;
+++	}
+++	if (needed > txdesc_ring->avail_desc)
+++		txdesc_ring->avail_desc = edma_tx_avail_desc(txdesc_ring, next);
+++	if (needed > txdesc_ring->avail_desc ||
+++	    !edma_tx_slots_available(txdesc_ring, needed)) {
+++		u64_stats_update_begin(&txdesc_stats->syncp);
+++		txdesc_stats->no_desc_avail++;
+++		u64_stats_update_end(&txdesc_stats->syncp);
+++		return EDMA_TX_FAIL_NO_DESC;
+++	}
+++
+++	first = &txdesc_ring->slots[start];
+++	if (!edma_tx_map_skb(dev, txdesc_ring->slots, start, &count, skb))
+++		goto unmap;
+++	skb_walk_frags(skb, child) {
+++		if (skb_has_frag_list(child) ||
+++		    !edma_tx_map_skb(dev, txdesc_ring->slots, start, &count, child))
+++			goto unmap;
+++		child_frags += !!skb_shinfo(child)->nr_frags;
+++	}
+++	if (!count)
+++		goto unmap;
+++
+++	for (i = 0; i < count; i++) {
+++		struct edma_txdesc_pri *desc = EDMA_TXDESC_PRI_DESC(txdesc_ring, next);
+++		const struct edma_tx_slot *map = &txdesc_ring->slots[next];
+++
+++		memset(desc, 0, sizeof(*desc));
+++		EDMA_TXDESC_BUFFER_ADDR_SET(desc, map->addr);
+++		EDMA_TXDESC_DATA_LEN_SET(desc, map->len);
+++		EDMA_TXDESC_POOL_ID_SET(desc, map->pool_id);
+++		if (!i)
+++			edma_tx_fill_desc(port_priv, desc, skb, stats, src_vp);
+++		if (i + 1 == count)
+++			EDMA_TXDESC_OPAQUE_SET(desc, first);
+++		else
+++			EDMA_TXDESC_MORE_BIT_SET(desc, 1);
+++		EDMA_TXDESC_ENDIAN_SET(desc);
+++		next = (next + 1) & EDMA_TX_RING_SIZE_MASK;
+++	}
+++
+++	u64_stats_update_begin(&stats->syncp);
+++	stats->tx_nr_frag_pkts += !!skb_shinfo(skb)->nr_frags;
+++	stats->tx_fraglist_pkts += !!skb_has_frag_list(skb);
+++	stats->tx_fraglist_with_nr_frags_pkts += child_frags;
+++	stats->tx_pkts++;
+++	stats->tx_bytes += bytes;
+++	u64_stats_update_end(&stats->syncp);
+++
+++	first->first_idx = start;
+++	first->count = count;
+++	smp_store_release(&first->skb, skb);
+++	txdesc_ring->prod_idx = next;
+++	txdesc_ring->avail_desc -= count;
++ 	dsb(st);
++-
++-	reg = EDMA_BASE_OFFSET + EDMA_REG_TXDESC_PROD_IDX(txdesc_ring->id);
++-	regmap_write(regmap, reg, txdesc_ring->prod_idx);
++-
++-	u64_stats_update_begin(&stats->syncp);
++-	stats->tx_pkts++;
++-	stats->tx_bytes += skb->len;
++-	u64_stats_update_end(&stats->syncp);
++-
+++	regmap_write(ppe_dev->regmap, EDMA_BASE_OFFSET +
+++		     EDMA_REG_TXDESC_PROD_IDX(txdesc_ring->id), next);
++ 	return EDMA_TX_OK;
+++
+++unmap:
+++	edma_tx_unmap(dev, txdesc_ring->slots, start, count);
+++	return EDMA_TX_FAIL;
++ }
++ 
++ /**
++--- a/drivers/net/ethernet/qualcomm/ppe/edma_tx.h
+++++ b/drivers/net/ethernet/qualcomm/ppe/edma_tx.h
++@@ -107,7 +107,8 @@
++ #define EDMA_TXDESC_POOL_ID_SET(desc, x)	((desc)->word5 |= \
++ 				(FIELD_PREP(EDMA_TXDESC_POOL_ID_SET_MASK, x)))
++ 
++-#define EDMA_TXDESC_DATA_LEN_SET(desc, x)	((desc)->word5 |= ((x) & 0x1ffff))
+++#define EDMA_TXDESC_DATA_LEN_MASK GENMASK(16, 0)
+++#define EDMA_TXDESC_DATA_LEN_SET(desc, x)	((desc)->word5 |= ((x) & EDMA_TXDESC_DATA_LEN_MASK))
++ #define EDMA_TXDESC_SERVICE_CODE_MASK	GENMASK(24, 16)
++ #define EDMA_TXDESC_SERVICE_CODE_SET(desc, x)	((desc)->word1 |= \
++ 				(FIELD_PREP(EDMA_TXDESC_SERVICE_CODE_MASK, x)))
++@@ -115,13 +116,13 @@
++ 
++ #ifdef __LP64__
++ #define EDMA_TXDESC_OPAQUE_GET(_desc) ({ \
++-			typeof(_desc) (desc) = (_desc); \
++-			(((u64)(desc)->word3 << 32) | (desc)->word2); })
+++			__auto_type __edma_desc = (_desc); \
+++			(((u64)(__edma_desc)->word3 << 32) | (__edma_desc)->word2); })
++ 
++ #define EDMA_TXCMPL_OPAQUE_GET(_desc) ({ \
++-			typeof(_desc) (desc) = (_desc); \
++-			(((u64)(desc)->word1 << 32) | \
++-			(desc)->word0); })
+++			__auto_type __edma_desc = (_desc); \
+++			(((u64)(__edma_desc)->word1 << 32) | \
+++			(__edma_desc)->word0); })
++ 
++ #define EDMA_TXDESC_OPAQUE_LO_SET(desc, ptr)	((desc)->word2 = \
++ 						(u32)(uintptr_t)(ptr))
++@@ -130,10 +131,10 @@
++ 						(u32)((u64)(ptr) >> 32))
++ 
++ #define EDMA_TXDESC_OPAQUE_SET(_desc, _ptr)	do { \
++-	typeof(_desc) (desc) = (_desc); \
++-	typeof(_ptr) (ptr) = (_ptr); \
++-	EDMA_TXDESC_OPAQUE_LO_SET(desc, ptr); \
++-	EDMA_TXDESC_OPAQUE_HI_SET(desc, ptr); \
+++	__auto_type __edma_desc = (_desc); \
+++	__auto_type __edma_ptr = (_ptr); \
+++	EDMA_TXDESC_OPAQUE_LO_SET(__edma_desc, __edma_ptr); \
+++	EDMA_TXDESC_OPAQUE_HI_SET(__edma_desc, __edma_ptr); \
++ } while (0)
++ #else
++ #define EDMA_TXCMPL_OPAQUE_GET(desc)		((desc)->word0)
++@@ -273,6 +274,16 @@
++ 	u32 word1;
++ 	u32 word2;
++ 	u32 word3;
+++};
+++
+++/* CPU-only metadata. len stays nonzero until DMA unmapping completes. */
+++struct edma_tx_slot {
+++	struct sk_buff *skb;	/* On the first slot of a submitted packet. */
+++	dma_addr_t addr;
+++	u32 len;
+++	u16 first_idx;
+++	u8 count;
+++	u8 pool_id;
++ };
++ 
++ /**
++@@ -289,6 +300,7 @@
++  * @fc_grp_id: Flow control group ID
++  */
++ struct edma_txdesc_ring {
+++	struct edma_tx_slot *slots;
++ 	u32 prod_idx;
++ 	u32 id;
++ 	u32 avail_desc;
++@@ -314,6 +326,7 @@
++  * @napi_added: Flag to indicate NAPI add status
++  */
++ struct edma_txcmpl_ring {
+++	u32 queue;
++ 	struct napi_struct napi;
++ 	u32 cons_idx;
++ 	u32 avail_pkt;
++@@ -324,6 +337,9 @@
++ 	u32 count;
++ 	bool napi_added;
++ };
+++
+++void edma_tx_release(struct device *dev, struct edma_tx_slot *first);
+++bool edma_tx_can_retry(struct edma_txdesc_ring *ring, struct sk_buff *skb);
++ 
++ extern int edma_tx_napi_budget;
++ extern int edma_tx_mitigation_timer;
++--- a/drivers/net/ethernet/qualcomm/ppe/edma_cfg_tx.c
+++++ b/drivers/net/ethernet/qualcomm/ppe/edma_cfg_tx.c
++@@ -24,8 +24,7 @@
++ 	struct ppe_device *ppe_dev = edma_ctx->ppe_dev;
++ 	struct device *dev =  ppe_dev->dev;
++ 
++-	/* Free any buffers assigned to any descriptors. */
++-	edma_tx_complete(EDMA_TX_RING_SIZE - 1, txcmpl_ring);
+++	/* Outstanding mappings are reclaimed from the stopped TX rings. */
++ 
++ 	/* Free Tx cmpl ring descriptors. */
++ 	dma_free_coherent(dev, sizeof(struct edma_txcmpl_desc)
++@@ -55,29 +54,17 @@
++ static void edma_cfg_tx_desc_ring_cleanup(struct edma_txdesc_ring *txdesc_ring)
++ {
++ 	struct ppe_device *ppe_dev = edma_ctx->ppe_dev;
++-	struct regmap *regmap = ppe_dev->regmap;
++-	struct edma_txdesc_pri *txdesc = NULL;
++-	struct device *dev =  ppe_dev->dev;
++-	u32 prod_idx, cons_idx, data, reg;
++-	struct sk_buff *skb = NULL;
++-
++-	/* Free any buffers assigned to any descriptors. */
++-	reg = EDMA_BASE_OFFSET + EDMA_REG_TXDESC_PROD_IDX(txdesc_ring->id);
++-	regmap_read(regmap, reg, &data);
++-	prod_idx = data & EDMA_TXDESC_PROD_IDX_MASK;
++-
++-	reg = EDMA_BASE_OFFSET + EDMA_REG_TXDESC_CONS_IDX(txdesc_ring->id);
++-	regmap_read(regmap, reg, &data);
++-	cons_idx = data & EDMA_TXDESC_CONS_IDX_MASK;
++-
++-	/* Walk active list, obtain skb from descriptor and free it. */
++-	while (cons_idx != prod_idx) {
++-		txdesc = EDMA_TXDESC_PRI_DESC(txdesc_ring, cons_idx);
++-		skb = (struct sk_buff *)EDMA_TXDESC_OPAQUE_GET(txdesc);
++-		dev_kfree_skb_any(skb);
++-
++-		cons_idx = ((cons_idx + 1) & EDMA_TX_RING_SIZE_MASK);
++-	}
+++	struct device *dev = ppe_dev->dev;
+++	u32 i;
+++
+++	for (i = 0; i < txdesc_ring->count; i++) {
+++		struct edma_tx_slot *first = &txdesc_ring->slots[i];
+++
+++		if (first->skb)
+++			edma_tx_release(dev, first);
+++	}
+++	kvfree(txdesc_ring->slots);
+++	txdesc_ring->slots = NULL;
++ 
++ 	/* Free Tx ring descriptors. */
++ 	dma_free_coherent(dev, (sizeof(struct edma_txdesc_pri)
++@@ -121,6 +108,18 @@
++ 				  txdesc_ring->pdma);
++ 		txdesc_ring->pdesc = NULL;
++ 		txdesc_ring->pdma = (dma_addr_t)0;
+++		return -ENOMEM;
+++	}
+++
+++	txdesc_ring->slots = kvcalloc(txdesc_ring->count, sizeof(*txdesc_ring->slots),
+++				      GFP_KERNEL);
+++	if (!txdesc_ring->slots) {
+++		dma_free_coherent(dev, txdesc_ring->count * sizeof(*txdesc_ring->sdesc),
+++				  txdesc_ring->sdesc, txdesc_ring->sdma);
+++		dma_free_coherent(dev, txdesc_ring->count * sizeof(*txdesc_ring->pdesc),
+++				  txdesc_ring->pdesc, txdesc_ring->pdma);
+++		txdesc_ring->sdesc = NULL;
+++		txdesc_ring->pdesc = NULL;
++ 		return -ENOMEM;
++ 	}
++ 
++@@ -400,7 +399,7 @@
++ 		if (ret) {
++ 			pr_err("Error in setting up %d txdesc ring. ret: %d",
++ 			       txdesc_ring->id, ret);
++-			while (i-- >= 0)
+++			while (i--)
++ 				edma_cfg_tx_desc_ring_cleanup(&edma_ctx->tx_rings[i]);
++ 
++ 			return -ENOMEM;
++@@ -420,7 +419,7 @@
++ 		if (ret != 0) {
++ 			pr_err("Error in setting up %d Tx cmpl ring. ret: %d",
++ 			       txcmpl_ring->id, ret);
++-			while (i-- >= 0)
+++			while (i--)
++ 				edma_cfg_txcmpl_ring_cleanup(&edma_ctx->txcmpl_rings[i]);
++ 
++ 			goto txcmpl_mem_alloc_fail;
++@@ -668,6 +667,7 @@
++ 	for_each_possible_cpu(i) {
++ 		ring_idx = ((port_id - 1) * num_possible_cpus()) + i;
++ 		txcmpl_ring = &edma_ctx->txcmpl_rings[ring_idx];
+++		txcmpl_ring->queue = i;
++ 		netif_napi_add_weight(netdev, &txcmpl_ring->napi,
++ 				      edma_tx_napi_poll, hw_info->napi_budget_tx);
++ 		txcmpl_ring->napi_added = true;
++--- a/drivers/net/ethernet/qualcomm/ppe/edma_port.c
+++++ b/drivers/net/ethernet/qualcomm/ppe/edma_port.c
++@@ -244,6 +244,9 @@
++ 				++stats->tx_queue_stopped[cpu_id];
++ 				u64_stats_update_end(&stats->syncp);
++ 				netif_tx_stop_queue(netdev_get_tx_queue(dev, skbq));
+++				smp_mb();
+++				if (edma_tx_can_retry(txdesc_ring, skb))
+++					netif_tx_wake_queue(netdev_get_tx_queue(dev, skbq));
++ 				return NETDEV_TX_BUSY;
++ 			}
++ 		}
+diff --git a/target/linux/qualcommbe/patches-6.18/0920-net-qcom-ppe-avoid-edma-macro-shadowing.patch b/target/linux/qualcommbe/patches-6.18/0920-net-qcom-ppe-avoid-edma-macro-shadowing.patch
+new file mode 100644
+index 00000000000..25325dc4bfe
+--- /dev/null
++++ b/target/linux/qualcommbe/patches-6.18/0920-net-qcom-ppe-avoid-edma-macro-shadowing.patch
+@@ -0,0 +1,107 @@
++From: Beam WRT maintainers
++Subject: [PATCH] net: qualcomm: ppe: avoid capturing EDMA macro arguments
++
++Evaluate descriptor and ring size arguments once without shadowing caller
++variables named desc or max. Keep both ring count definitions identical.
++
++--- a/drivers/net/ethernet/qualcomm/ppe/edma.h
+++++ b/drivers/net/ethernet/qualcomm/ppe/edma.h
++@@ -32,9 +32,9 @@
++ #define EDMA_START_IFNUM   1
++ 
++ #define EDMA_DESC_AVAIL_COUNT(head, tail, _max) ({ \
++-			typeof(_max) (max) = (_max); \
+++			__auto_type __edma_max = (_max); \
++ 			((((head) - (tail)) + \
++-			(max)) & ((max) - 1)); })
+++			__edma_max) & (__edma_max - 1)); })
++ 
++ /**
++  * struct edma_err_stats - EDMA error stats
++--- a/drivers/net/ethernet/qualcomm/ppe/edma_rx.h
+++++ b/drivers/net/ethernet/qualcomm/ppe/edma_rx.h
++@@ -42,9 +42,9 @@
++ #define EDMA_RXDESC_BUFFER_ADDR_GET(desc)	\
++ 				((u32)(le32_to_cpu((__force __le32)((desc)->word0))))
++ #define EDMA_RXDESC_OPAQUE_GET(_desc) ({ \
++-			typeof(_desc) (desc) = (_desc); \
++-			((uintptr_t)((u64)((desc)->word2) | \
++-			((u64)((desc)->word3) << 0x20))); })
+++			__auto_type __edma_desc = (_desc); \
+++			((uintptr_t)((u64)(__edma_desc->word2) | \
+++			((u64)(__edma_desc->word3) << 0x20))); })
++ 
++ #define EDMA_RXDESC_SRCINFO_TYPE_PORTID		0x2000
++ #define EDMA_RXDESC_SRCINFO_TYPE_MASK		0xF000
++@@ -54,8 +54,8 @@
++ 
++ #define EDMA_RXDESC_PACKET_LEN_MASK		0x3FFFF
++ #define EDMA_RXDESC_PACKET_LEN_GET(_desc) ({ \
++-			typeof(_desc) (desc) = (_desc); \
++-			((le32_to_cpu((__force __le32)((desc)->word5))) & \
+++			__auto_type __edma_desc = (_desc); \
+++			((le32_to_cpu((__force __le32)(__edma_desc->word5))) & \
++ 			EDMA_RXDESC_PACKET_LEN_MASK); })
++ 
++ #define EDMA_RXDESC_MORE_BIT_MASK		0x40000000
++@@ -114,9 +114,9 @@
++ #endif
++ 
++ #define EDMA_RXFILL_OPAQUE_GET(_desc) ({ \
++-			typeof(_desc) (desc) = (_desc); \
++-			((uintptr_t)((u64)((desc)->word2) | \
++-			((u64)((desc)->word3) << 0x20))); })
+++			__auto_type __edma_desc = (_desc); \
+++			((uintptr_t)((u64)(__edma_desc->word2) | \
+++			((u64)(__edma_desc->word3) << 0x20))); })
++ 
++ #define EDMA_RXFILL_PACKET_LEN_SET(desc, len)	{ \
++ 	(((desc)->word1) = (u32)((((u32)len) << EDMA_RXFILL_BUF_SIZE_SHIFT) & \
++@@ -131,9 +131,9 @@
++  * so endianness conversion is not needed.
++  */
++ #define EDMA_RXFILL_ENDIAN_SET(_desc) ({ \
++-	typeof(_desc) (desc) = (_desc); \
++-	cpu_to_le32s(&((desc)->word0)); \
++-	cpu_to_le32s(&((desc)->word1)); \
+++	__auto_type __edma_desc = (_desc); \
+++	cpu_to_le32s(&(__edma_desc->word0)); \
+++	cpu_to_le32s(&(__edma_desc->word1)); \
++ })
++ 
++ /* RX DESC size shift to obtain index from descriptor pointer. */
++--- a/drivers/net/ethernet/qualcomm/ppe/edma_tx.h
+++++ b/drivers/net/ethernet/qualcomm/ppe/edma_tx.h
++@@ -18,9 +18,9 @@
++ 						struct edma_txdesc_sec)
++ 
++ #define EDMA_DESC_AVAIL_COUNT(head, tail, _max) ({ \
++-			typeof(_max) (max) = (_max); \
+++			__auto_type __edma_max = (_max); \
++ 			((((head) - (tail)) + \
++-			(max)) & ((max) - 1)); })
+++			__edma_max) & (__edma_max - 1)); })
++ 
++ #define EDMA_TX_RING_SIZE               2048
++ #define EDMA_TX_RING_SIZE_MASK		(EDMA_TX_RING_SIZE - 1)
++@@ -164,13 +164,13 @@
++  * so endianness conversion is not needed.
++  */
++ #define EDMA_TXDESC_ENDIAN_SET(_desc)	({ \
++-	typeof(_desc) (desc) = (_desc); \
++-	cpu_to_le32s(&((desc)->word0)); \
++-	cpu_to_le32s(&((desc)->word1)); \
++-	cpu_to_le32s(&((desc)->word4)); \
++-	cpu_to_le32s(&((desc)->word5)); \
++-	cpu_to_le32s(&((desc)->word6)); \
++-	cpu_to_le32s(&((desc)->word7)); \
+++	__auto_type __edma_desc = (_desc); \
+++	cpu_to_le32s(&(__edma_desc->word0)); \
+++	cpu_to_le32s(&(__edma_desc->word1)); \
+++	cpu_to_le32s(&(__edma_desc->word4)); \
+++	cpu_to_le32s(&(__edma_desc->word5)); \
+++	cpu_to_le32s(&(__edma_desc->word6)); \
+++	cpu_to_le32s(&(__edma_desc->word7)); \
++ })
++ 
++ /* EDMA Tx GSO status */
+-- 
+2.53.0
+

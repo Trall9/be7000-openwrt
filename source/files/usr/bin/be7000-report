@@ -2,7 +2,7 @@
 # Отчёт для автора сборки BE7000: полный срез роутера одним архивом.
 #   be7000-report                      — собрать /tmp/be7000-report.tar.gz, напечатать путь
 #   be7000-report collect-start        — то же в фоне (для LuCI), статус в $CSTATUS
-#   be7000-report upload [текст]       — собрать, залить, отправить автору, JSON {"url":...}
+#   be7000-report upload [текст]       — собрать, отправить автору, JSON {"sent":...}
 #   be7000-report upload-start [текст] — то же в фоне (для LuCI), статус в $STATUS
 # Текст — описание проблемы от пользователя, ложится в note.txt.
 # Команды только читают состояние, ничего не меняют.
@@ -536,66 +536,34 @@ run_timed 30 tar -czf "$OUT.tmp" -C /tmp be7000-report &&
 	mv "$OUT.tmp" "$OUT" || exit 1
 
 # ---------- отправка ----------
-# Архив — на публичный файлообменник, ссылка — на адрес доставки
-# (Cloudflare Worker → Telegram автора; токены живут только в воркере).
-# Без curl — uclient-fetch с самодельным multipart: он теряет тело больше ~64 КБ,
-# поэтому так уходят только маленькие архивы.
-UA="be7000-report/2.0 (OpenWrt)"
-post_file() { # <url> [поле=значение]... → ответ сервиса
-	u=$1; shift
-	if have curl; then
-		a=""; for x in "$@"; do a="$a -F $x"; done
-		curl -fsS --connect-timeout 15 --max-time 180 -A "$UA" -F "file=@$OUT" $a "$u" 2>/dev/null
-	elif [ "$(wc -c < $OUT)" -lt 60000 ]; then
-		B=be7000$(date +%s)$$; BODY=/tmp/be7000-report.body
-		{ for x in "$@"; do printf -- '--%s\r\nContent-Disposition: form-data; name="%s"\r\n\r\n%s\r\n' $B "${x%%=*}" "${x#*=}"; done
-		  printf -- '--%s\r\nContent-Disposition: form-data; name="file"; filename="be7000-report.tar.gz"\r\nContent-Type: application/gzip\r\n\r\n' $B
-		  cat $OUT; printf -- '\r\n--%s--\r\n' $B; } > $BODY
-		run_timed 180 uclient-fetch -q -T 15 -U "$UA" -O - --header="Content-Type: multipart/form-data; boundary=$B" --post-file=$BODY "$u" 2>/dev/null
-		rm -f $BODY
-	fi
-}
-jstr() { printf '%s' "$1" | tr '\n\r\t' '   ' | sed 's/\\/\\\\/g; s/"/\\"/g'; }
-post_json() { # <url> <json>
-	if have curl; then
-		curl -fsS --connect-timeout 15 --max-time 60 -A "$UA" -H "Content-Type: application/json" --data "$2" "$1" >/dev/null 2>&1
-	else
-		run_timed 60 uclient-fetch -q -T 15 -U "$UA" -O /dev/null --header="Content-Type: application/json" --post-data="$2" "$1" >/dev/null 2>&1
-	fi
-}
-
+# Only send directly to a relay advertising multipart support.
 upload() {
-	# temp.sh первым: x0.at из России часто недоступен
-	progress TEMP_SH
-	URL=$(post_file https://temp.sh/upload | head -1)
-	case "$URL" in https://temp.sh/*) ;; *) URL="" ;; esac
-	if [ -z "$URL" ]; then
-		progress X0_AT
-		URL=$(post_file https://x0.at expires=72 | head -1)
-		case "$URL" in https://x0.at/*) ;; *) URL="" ;; esac
-	fi
-	if [ -z "$URL" ] && have nc; then
-		# termbin берёт только ~10 КБ: хотя бы итог проверок
-		cat $D/00-README.txt $D/note.txt $D/checks.txt 2>/dev/null | head -c 10000 > $TXT
-		URL=$(run_timed 30 nc termbin.com 9999 < $TXT 2>/dev/null | tr -d '\000' | head -1)
-		case "$URL" in https://termbin.com/*) ;; *) URL="" ;; esac
-	fi
-	REL=$(sed -n "s/^DISTRIB_DESCRIPTION='\(.*\)'/\1/p" /etc/openwrt_release)
-	N=$(grep -v '^###' $D/checks.txt | grep -c 'FAIL:')
+	progress RELAY
+	SZ=$(wc -c < "$OUT")
 	W=$(uci -q get be7000.diag.webhook)
-	[ -z "$W" ] && W=$(head -1 /etc/be7000-diag-webhook 2>/dev/null)
+	[ -n "$W" ] || W=$(head -1 /etc/be7000-diag-webhook 2>/dev/null)
 	SENT=false
-	if [ -n "$W" ] && [ -n "$URL" ]; then
-		# подпись в Telegram: версия и начало описания проблемы
-		R="$REL"; [ -s $NOTE ] && R="$REL | $(head -c 150 $NOTE)"
-		post_json "$W" "{\"url\":\"$URL\",\"release\":\"$(jstr "$R")\",\"issues\":\"$N\"}" && SENT=true
-	fi
-	SZ=$(wc -c < $OUT 2>/dev/null); [ -z "$SZ" ] && SZ=0
-	if [ -n "$URL" ]; then
-		printf '{"url":"%s","size":%s,"issues":%s,"sent":%s}\n' "$URL" "$SZ" "$N" $SENT
-	else
-		printf '{"error":"не удалось загрузить отчёт (нет интернета или сервисы недоступны), скачайте его кнопкой «Скачать отчёт»","size":%s}\n' "$SZ"
-	fi
+	WHY=unavailable
+	case "$W" in
+	https://*)
+		if [ "$SZ" -gt 5242880 ]; then
+			WHY=too_large
+		elif curl -fsS --connect-timeout 5 --max-time 12 -o /dev/null -D - "$W" 2>>"$LOG" |
+			grep -qi '^x-be7000-upload: multipart-v1[[:space:]]*$'; then
+			REL=$(sed -n "s/^DISTRIB_DESCRIPTION='\(.*\)'/\1/p" /etc/openwrt_release)
+			N=$(grep -v '^###' "$D/checks.txt" | grep -c 'FAIL:')
+			WHY=delivery
+			if curl -fsS --connect-timeout 10 --max-time 90 --form-string "release=$REL" \
+				--form-string "issues=$N" -F "file=@$OUT;type=application/gzip" \
+				-o "$D/response.json" "$W" 2>>"$LOG" &&
+				[ "$(jsonfilter -i "$D/response.json" -e '@.ok')" = true ] &&
+				[ "$(jsonfilter -i "$D/response.json" -e '@.sent')" = document ]; then
+				SENT=true
+				WHY=ok
+			fi
+		fi ;;
+	esac
+	printf '{"file":"%s","size":%s,"sent":%s,"reason":"%s"}\n' "$OUT" "$SZ" "$SENT" "$WHY"
 }
 
 case "$1" in

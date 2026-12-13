@@ -12,7 +12,11 @@
 				"/tmp/be7000-report.collect.json": [
 					"read"
 				]
-			}
+			},
+			"cgi-io": [
+				"exec",
+				"download"
+			]
 		},
 		"write": {
 			"file": {
@@ -25,10 +29,7 @@
 				"/tmp/be7000-report.tar.gz": [
 					"read"
 				]
-			},
-			"cgi-io": [
-				"download"
-			]
+			}
 		}
 	}
 }

@@ -185,13 +185,19 @@ with_internal() {
 }
 
 fstab_entry() {
+	local delay
+	delay="$(uci -q get 'fstab.@global[0].delay_root' || true)"
+	case "$delay" in
+		''|*[!0-9]*) delay=15 ;;
+		*) [ "$delay" -gt 15 ] 2>/dev/null || delay=15 ;;
+	esac
 	cat <<-EOT
 		set fstab.extroot=mount
 		set fstab.extroot.target='/overlay'
 		set fstab.extroot.uuid='$1'
 		set fstab.extroot.options='rw,noatime'
 		set fstab.extroot.enabled='1'
-		set fstab.@global[0].delay_root='15'
+		set fstab.@global[0].delay_root='$delay'
 		commit fstab
 	EOT
 }
