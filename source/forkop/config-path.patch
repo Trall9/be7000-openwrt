@@ -1,0 +1,138 @@
+--- a/usr/lib/forkop/diagnostics/checks.uc
++++ b/usr/lib/forkop/diagnostics/checks.uc
+@@ -44,7 +44,7 @@ function settings() {
+ }
+ 
+ function runtime_config() {
+-    return common.read_json_file(common.option(settings(), "config_path", ""));
++    return common.read_json_file(singbox_constants.config_path(settings()));
+ }
+ 
+ function output(argv) {
+--- a/usr/lib/forkop/diagnostics/report.uc
++++ b/usr/lib/forkop/diagnostics/report.uc
+@@ -5,6 +5,7 @@ let constants = require("core.constants");
+ let core_ip = require("core.ip");
+ let core_url = require("core.url");
+ let uci = require("core.uci");
++let singbox_constants = require("singbox.constants");
+ let mask = require("diagnostics.mask");
+ 
+ const LOG_LINES = 50;
+@@ -60,7 +61,7 @@ function resolver_addresses(settings) {
+ function report(visibility, checks) {
+     let masked = visibility != "raw";
+     let settings = uci.get_all(constants.FORKOP_CONFIG_NAME, "settings") ?? {};
+-    let sing_box = masked ? common.read_json_file(common.option(settings, "config_path", "")) : null;
++    let sing_box = masked ? common.read_json_file(singbox_constants.config_path(settings)) : null;
+     let hosts = masked ? sort(uniq([ ...mask.hosts(sing_box), ...server_hosts() ]), (a, b) => length(b) - length(a)) : [];
+     let resolvers = resolver_addresses(settings);
+     let text = (value) => masked ? mask.text(value, hosts, resolvers) : value;
+--- a/usr/lib/forkop/diagnostics/runtime.uc
++++ b/usr/lib/forkop/diagnostics/runtime.uc
+@@ -4,6 +4,7 @@ let exec = require("core.exec");
+ let constants = require("core.constants");
+ let uci = require("core.uci");
+ let packages = require("core.packages");
++let singbox_constants = require("singbox.constants");
+ let singbox_runtime = require("singbox.runtime");
+ let health = require("service.health");
+ let mask = require("diagnostics.mask");
+@@ -68,7 +69,7 @@ function system_info() {
+ }
+ 
+ function sing_box_config_path() {
+-    return common.option(settings(), "config_path", "");
++    return singbox_constants.config_path(settings());
+ }
+ 
+ function show_config(visibility) {
+--- a/usr/lib/forkop/service/lifecycle.uc
++++ b/usr/lib/forkop/service/lifecycle.uc
+@@ -11,6 +11,7 @@ let validator = require("config.validator");
+ let server = require("server.service");
+ let tailscale = require("singbox.tailscale");
+ let generator = require("singbox.generator");
++let singbox_constants = require("singbox.constants");
+ let runtime = require("singbox.runtime");
+ let nft = require("nft.apply");
+ let nft_state = require("nft.state");
+@@ -156,7 +157,7 @@ function wait_stopped() {
+ 
+ function clash_controller_free() {
+     let settings = uci.get_all(CONFIG_NAME, "settings") ?? {};
+-    let config = common.read_json_file(common.option(settings, "config_path", ""));
++    let config = common.read_json_file(singbox_constants.config_path(settings));
+     let controller = common.as_string(config?.experimental?.clash_api?.external_controller);
+     if (controller == "" || !netstat.tcp_endpoint_in_use(exec.output([ "netstat", "-lnt" ]) ?? "", controller))
+         return true;
+--- a/usr/lib/forkop/singbox/clash_api.uc
++++ b/usr/lib/forkop/singbox/clash_api.uc
+@@ -26,7 +26,7 @@ function endpoint(address) {
+ // A wildcard bind is reached over loopback.
+ function controller() {
+     let settings = uci.get_all(CONFIG_NAME, "settings") ?? {};
+-    let clash_api = common.read_json_file(common.option(settings, "config_path", ""))?.experimental?.clash_api;
++    let clash_api = common.read_json_file(singbox_constants.config_path(settings))?.experimental?.clash_api;
+     return { endpoint: endpoint(common.as_string(clash_api?.external_controller)), secret: common.as_string(clash_api?.secret) };
+ }
+ 
+--- a/usr/lib/forkop/singbox/constants.uc
++++ b/usr/lib/forkop/singbox/constants.uc
+@@ -43,6 +43,7 @@ const URLTEST_DEFAULT_IDLE_TIMEOUT = "30m";
+ const CHECK_PROXY_IP_DOMAIN = "ip.podkop.fyi";
+ const FAKEIP_TEST_DOMAIN = "fakeip.podkop.fyi";
+ const TMP_SING_BOX_FOLDER = "/tmp/sing-box";
++const DEFAULT_CONFIG_PATH = "/etc/sing-box/config.json";
+ // Marks the Servers tab's nft rules, an nftables.d include that never appears in
+ // `uci show firewall`; the inbound check looks for it in the loaded chain.
+ const SERVER_FIREWALL_COMMENT = "forkop: server ports";
+@@ -130,6 +131,11 @@ function child_tag(section_name, display_name) {
+     return as_string(section_name) + "/" + as_string(display_name);
+ }
+ 
++// LuCI's forms since 2026-05 (not 25.12) delete an option saved at its form default.
++function config_path(settings) {
++    return settings?.config_path ?? DEFAULT_CONFIG_PATH;
++}
++
+ function domain_resolver_tag(section_name) {
+     return tag(section_name, "domain-resolver");
+ }
+@@ -185,6 +191,7 @@ return {
+     tag,
+     outbound_tag,
+     child_tag,
++    config_path,
+     domain_resolver_tag,
+     server_inbound_tag
+ };
+--- a/usr/lib/forkop/singbox/runtime.uc
++++ b/usr/lib/forkop/singbox/runtime.uc
+@@ -21,7 +21,7 @@ function configure_service() {
+         die("Failed to create the sing-box service section in /etc/config/sing-box");
+ 
+     let changed = [];
+-    for (let option in [ [ "enabled", "1" ], [ "user", "root" ], [ "conffile", common.option(settings(), "config_path", "") ] ]) {
++    for (let option in [ [ "enabled", "1" ], [ "user", "root" ], [ "conffile", singbox_constants.config_path(settings()) ] ]) {
+         if (trim(uci.get("sing-box.main." + option[0])) == option[1])
+             continue;
+         if (!uci.set("sing-box.main." + option[0], option[1]))
+@@ -99,7 +99,7 @@ function check(text) {
+ // checks it regardless, since the core may have been replaced.
+ function write_config(checked) {
+     let values = settings();
+-    let path = common.option(values, "config_path", "");
++    let path = singbox_constants.config_path(values);
+     if (path == "")
+         die("The sing-box configuration file path is not set in Settings");
+ 
+@@ -136,7 +136,7 @@ function write_config(checked) {
+ 
+ // The devices the running configuration binds the core's own sockets to.
+ function bound_devices() {
+-    let config = common.read_json_file(common.option(settings(), "config_path", ""));
++    let config = common.read_json_file(singbox_constants.config_path(settings()));
+     let bound = map([ ...(config?.outbounds ?? []), ...(config?.endpoints ?? []) ], (item) => item?.bind_interface);
+     let devices = [];
+     for (let name in [ config?.route?.default_interface, ...bound ])
