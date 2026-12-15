@@ -299,6 +299,16 @@ function theme_find(id) {
 	die('нет такой темы: ' + id);
 }
 
+// Пакеты тем ставятся из .apk с GitHub, а не из фидов OpenWrt: список нужен
+// be7000-pkg-restore, чтобы не пытаться вернуть их через обычный apk add.
+function theme_pkgs() {
+	let seen = {}, names = [];
+	for (let it in theme_catalog().items)
+		for (let p in it.pkgs)
+			if (!seen[p]) { seen[p] = 1; push(names, p); }
+	out(join(' ', names));
+}
+
 function mediaurlbase() {
 	return trim(sh('uci -q get luci.main.mediaurlbase'));
 }
@@ -392,6 +402,33 @@ function theme_install(it) {
 	return rc;
 }
 
+// Вернуть темы, которые были установлены до обновления прошивки.
+// Список — /etc/backup/installed_packages.txt: «пакет<TAB>overlay|rom».
+function theme_restore(listfile) {
+	let want = {};
+	for (let l in split(fs.readfile(listfile) ?? '', '\n')) {
+		let f = split(l, '\t');
+		if (length(f) > 1 && f[1] == 'overlay') want[f[0]] = 1;
+	}
+	let inst = apk_db('/lib/apk/db/installed');
+	let rom = apk_db('/rom/lib/apk/db/installed');
+	let before = mediaurlbase();
+	let rc = 0;
+	for (let it in theme_catalog().items) {
+		let main = it.pkgs?.[0];
+		if (!main || rom[main] || !want[main]) continue;
+		let missing = false;
+		for (let p in it.pkgs) if (!inst[p]) missing = true;
+		if (!missing) continue;
+		log('восстановление темы «' + it.title + '»');
+		if (theme_install(it) != 0) rc = 1;
+	}
+	// установка темы меняет mediaurlbase своим uci-defaults — возвращаем активную
+	if (before && fs.stat('/www' + before) && mediaurlbase() != before)
+		system('uci set luci.main.mediaurlbase=' + q(before) + ' && uci commit luci');
+	exit(rc);
+}
+
 function theme_worker(id) {
 	let it = theme_find(id);
 	log('===== установка темы «' + it.title + '» =====');
@@ -461,10 +498,12 @@ case 'theme-install':   arg || die('укажите тему'); theme_start(arg);
 case '_theme_worker':   theme_worker(arg); break;
 case 'theme-remove':    arg || die('укажите тему'); theme_remove(arg); break;
 case 'theme-apply':     arg || die('укажите тему'); theme_apply(arg); break;
+case 'themes-pkgs':     theme_pkgs(); break;
+case 'theme-restore':   arg || die('укажите список пакетов'); theme_restore(arg); break;
 case 'install': arg || die('укажите приложение'); start(arg, '_worker'); break;
 case '_worker': worker(arg); break;
 case 'remove':  arg || die('укажите приложение'); remove(arg); break;
 case 'log':     print(fs.readfile(LOG) ?? ''); break;
 case 'fixup':   fixup(); break;
-default:        out('usage: be7000-catalog {status|install <id>|remove <id>|log|themes-status|theme-install <id>|theme-remove <id>|theme-apply <id>}'); exit(2);
+default:        out('usage: be7000-catalog {status|install <id>|remove <id>|log|themes-status|themes-pkgs|theme-install <id>|theme-remove <id>|theme-apply <id>|theme-restore <list>}'); exit(2);
 }

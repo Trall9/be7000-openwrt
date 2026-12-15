@@ -23,7 +23,7 @@ bridge_cfg() {
 sync_conf() {
 	local tmp=$CONF.tmp
 	[ -f $CONF ] || : > $CONF
-	grep -v '^options qcom-ppe ' $CONF > $tmp
+	grep -v '^options qcom-ppe bridge_offload=' $CONF > $tmp
 	[ "$(bridge_cfg)" = 1 ] && echo 'options qcom-ppe bridge_offload=1' >> $tmp
 	cmp -s $tmp $CONF && rm -f $tmp || mv $tmp $CONF
 }

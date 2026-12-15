@@ -44,28 +44,38 @@ fi
 # список старше текущей прошивки? восстанавливаем один раз на каждый список
 [ -f "$DONE" ] && cmp -s "$LIST" "$DONE" && exit 0
 
+# пакеты тем ставятся из .apk с GitHub, а не из фидов OpenWrt — их возвращает
+# be7000-catalog по /usr/share/be7000/themes.json
+THEME_PKGS=$(be7000-catalog themes-pkgs 2>/dev/null)
+
 pkgs=""
 for p in $(awk -F'\t' '$2 == "overlay" { print $1 }' "$LIST"); do
 	case "$p" in kernel|kernel=*) continue ;; esac
+	case " $THEME_PKGS " in *" $p "*) continue ;; esac
 	apk info -e "$p" >/dev/null 2>&1 && continue
 	pkgs="$pkgs $p"
 done
 
-if [ -z "$pkgs" ]; then
-	cp "$LIST" "$DONE"
-	exit 0
+fail=""
+if [ -n "$pkgs" ]; then
+	logger -t be7000-pkg-restore "ставлю снова:$pkgs"
+	# одним вызовом быстрее; если не вышло — по одному, чтобы один
+	# пропавший из фида пакет не мешал остальным
+	if ! apk add $pkgs >/tmp/be7000-pkg-restore.log 2>&1; then
+		for p in $pkgs; do
+			apk add "$p" >>/tmp/be7000-pkg-restore.log 2>&1 || fail="$fail $p"
+		done
+	fi
 fi
 
-logger -t be7000-pkg-restore "ставлю снова:$pkgs"
-fail=""
-# одним вызовом быстрее; если не вышло — по одному, чтобы один
-# пропавший из фида пакет не мешал остальным
-if ! apk add $pkgs >/tmp/be7000-pkg-restore.log 2>&1; then
-	for p in $pkgs; do
-		apk add "$p" >>/tmp/be7000-pkg-restore.log 2>&1 || fail="$fail $p"
-	done
+tfail=0
+if [ -n "$THEME_PKGS" ]; then
+	logger -t be7000-pkg-restore "возвращаю темы из каталога"
+	be7000-catalog theme-restore "$LIST" >>/tmp/be7000-pkg-restore.log 2>&1 || tfail=1
 fi
-if [ -n "$fail" ]; then
+
+if [ -n "$fail" ] || [ "$tfail" = 1 ]; then
+	[ "$tfail" = 1 ] && fail="$fail темы"
 	# не помечаем готовым: попробуем снова при следующем подъёме WAN
 	# (например, фид прошивки ещё не выложен)
 	logger -p user.err -t be7000-pkg-restore "не удалось поставить:$fail (журнал /tmp/be7000-pkg-restore.log)"
