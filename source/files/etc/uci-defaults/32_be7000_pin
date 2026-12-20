@@ -1,9 +1,19 @@
 #!/bin/sh
-# Пакеты, собранные с патчами прошивки или с её файлами поверх (калибровка Wi-Fi, LuCI,
-# init-скрипты): apk upgrade из фидов OpenWrt вернул бы стоковые. Закрепить в world
-# установленную версию; повторяется после каждого обновления — с версиями новой прошивки.
-for p in usteer ttyd wifi-scripts libiwinfo20230701 libiwinfo-data fstools block-mount ath11k-firmware-ipq9574 ath12k-firmware-qcn9274 luci-base luci-mod-network collectd minidlna ubox; do
-	v=$(awk -v p="$p" '/^P:/ { f = (substr($0, 3) == p) } f && /^V:/ { print substr($0, 3); exit }' /lib/apk/db/installed)
-	[ -n "$v" ] && sed -i -E "s/^$p([<>=~].*)?$/$p=$v/" /etc/apk/world
-done
+# Пакеты образа собраны из одного снимка OpenWrt с патчами прошивки (калибровка
+# Wi-Fi, LuCI, init-скрипты). «apk upgrade» / «Обновить всё» в LuCI тянул из
+# snapshot более новые procd, netifd, ubus, ucode, busybox, apk — смесь двух
+# снимков. Закрепляем в world установленную версию каждого пакета образа.
+# world не переносится через sysupgrade — после обновления закрепление заново,
+# с версиями новой прошивки. Не закрепляем: kmod-* (их держит kernel=…) и
+# sing-box (sing-box-forkop из фида прошивки его заменяет).
+# Установка новых пакетов не страдает: их зависимости — по имени ABI, без версии.
+awk '
+	FNR == NR { if (/^P:/) p = substr($0, 3); else if (/^V:/) v[p] = substr($0, 3); next }
+	/^[A-Za-z0-9._+-]+$/ && !/^kmod-/ && $0 != "sing-box" && ($0 in v) { print $0 "=" v[$0]; next }
+	{ print }
+' /lib/apk/db/installed /etc/apk/world > /etc/apk/world.pin
+# пустой или укороченный world = apk удалит пакеты при следующей операции
+[ -s /etc/apk/world.pin ] && [ "$(wc -l < /etc/apk/world.pin)" = "$(wc -l < /etc/apk/world)" ] &&
+	mv /etc/apk/world.pin /etc/apk/world
+rm -f /etc/apk/world.pin
 exit 0

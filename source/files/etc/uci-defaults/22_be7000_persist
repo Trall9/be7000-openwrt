@@ -18,10 +18,12 @@ grep -qx aarch64_generic /etc/apk/arch 2>/dev/null || echo aarch64_generic >> /e
 # (zapret, podkop, amneziawg, byedpi…). Путь привязан к версии прошивки.
 sed -i '\#/targets/qualcommbe/ipq95xx/packages/#d' /etc/apk/repositories.d/distfeeds.list 2>/dev/null
 . /etc/openwrt_release
+# сборка — в DISTRIB_BUILD (DISTRIB_RELEASE с beta5.3.7 = SNAPSHOT для сторонних скриптов)
+FEED=${DISTRIB_BUILD:-$DISTRIB_RELEASE}
 cat > /etc/apk/repositories.d/be7000.list <<EOF2
-# Фид прошивки BE7000 ($DISTRIB_RELEASE): драйверы (kmod) и пакеты сборки.
-https://trall9.github.io/be7000-openwrt/$DISTRIB_RELEASE/targets/packages.adb
-https://trall9.github.io/be7000-openwrt/$DISTRIB_RELEASE/be7000/packages.adb
+# Фид прошивки BE7000 ($FEED): драйверы (kmod) и пакеты сборки.
+https://trall9.github.io/be7000-openwrt/$FEED/targets/packages.adb
+https://trall9.github.io/be7000-openwrt/$FEED/be7000/packages.adb
 EOF2
 
 # 3. fstab: автомонтирование любого USB-диска (anon_mount) — первый раздел

@@ -194,6 +194,9 @@ h packages.txt PAKETY
 z packages.txt 'apk list -I 2>/dev/null || opkg list-installed'
 z packages.txt 'cat /etc/apk/world'
 z packages.txt 'cat /etc/apk/repositories /etc/apk/repositories.d/*; cat /etc/opkg/*.conf'
+# доступность фидов: 404 у фида прошивки = kmod и пакеты сборки не ставятся
+z packages.txt 'command -v curl >/dev/null || exit 0; grep -hv "^#" /etc/apk/repositories.d/*.list 2>/dev/null | grep . | while read -r u; do printf "%s %s\n" "$(curl -sI -o /dev/null --max-time 2 -w "%{http_code}" "$u")" "$u"; done'
+z packages.txt 'ls -la /var/cache/apk 2>/dev/null; cat /tmp/be7000-pkg-restore.log /tmp/be7000-pkg-remove.log 2>/dev/null | tail -60'
 z packages.txt '{ echo "### отличия от образа: + поставлено, - удалено, ~ другая версия"
   for f in /rom/lib/apk/db/installed /lib/apk/db/installed; do
 	awk '"'"'/^P:/{p=substr($0,3)} /^V:/{print p, substr($0,3)}'"'"' $f 2>/dev/null | sort
