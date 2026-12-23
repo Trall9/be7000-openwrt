@@ -236,7 +236,7 @@ export D
 z boot.txt 'mkdir -p $D/pstore
 grep -qs " /sys/fs/pstore " /proc/mounts || mount -t pstore pstore /sys/fs/pstore 2>/dev/null
 cp /sys/fs/pstore/* $D/pstore/ 2>/dev/null
-for p in $(ls -d /mnt/*/logs/pstore-* 2>/dev/null | tail -3); do cp -r $p $D/pstore/ 2>/dev/null; done'
+for p in $(ls -d /mnt/*/logs/pstore-* /root/pstore-* 2>/dev/null | tail -3); do cp -r $p $D/pstore/ 2>/dev/null; done'
 z boot.txt 'ls -la /sys/fs/pstore; for f in /sys/fs/pstore/*; do echo "--- $f"; tail -n 150 $f; done'
 z boot.txt 'ls -la /mnt/*/logs | head -40'
 
@@ -386,6 +386,7 @@ ENVS=$(uci -q get ubootenv.@ubootenv[0].envsize)
 BC=$(fw_printenv -n bootcmd 2>/dev/null)
 case "$BC" in
 	*distro_bootcmd*) bad uboot_bootcmd "заводское окружение ($BC): после перезагрузки не загрузится" ;;
+	bootipq*) warn uboot_bootcmd "$BC: может зациклить перезагрузку (ровный оранжевый), см. шаг 7 установки в README" ;;
 	"") warn uboot_bootcmd "не читается" ;;
 	*) ok uboot_bootcmd "$BC" ;;
 esac
@@ -397,7 +398,7 @@ chk uboot_bootdelay "$(fw_printenv -n bootdelay 2>/dev/null)"
 C=$(ls /sys/fs/pstore/ 2>/dev/null | wc -l)
 [ "$C" -gt 0 ] && bad pstore "$C файлов: прошлая перезагрузка была паникой ядра" || ok pstore "пусто"
 # при загрузке pstore переносится на диск — смотреть и сохранённые копии
-P=$(for p in $(ls -d /mnt/*/logs/pstore-* 2>/dev/null | tail -3); do grep -qas "Kernel panic" $p/* && echo "${p##*pstore-}: $(grep -ahs "Kernel panic" $p/* | head -1 | sed '"'"'s/^.*Kernel panic - //'"'"' | cut -c1-60)"; done | tr '"'"'\n'"'"' '"'"';'"'"')
+P=$(for p in $(ls -d /mnt/*/logs/pstore-* /root/pstore-* 2>/dev/null | tail -3); do grep -qas "Kernel panic" $p/* && echo "${p##*pstore-}: $(grep -ahs "Kernel panic" $p/* | head -1 | sed '"'"'s/^.*Kernel panic - //'"'"' | cut -c1-60)"; done | tr '"'"'\n'"'"' '"'"';'"'"')
 [ -n "$P" ] && warn pstore_saved "паники в сохранённых: $P" || ok pstore_saved "паник в последних 3 нет"
 # без -i: иначе ловит oops=panic в cmdline и mtdoops/ramoops
 dmesg | grep -qE "Call trace:|Kernel panic|general protection|watchdog bite|BUG:|Internal error: Oops|Oops:" && bad dmesg "есть oops/BUG" || ok dmesg "без oops"

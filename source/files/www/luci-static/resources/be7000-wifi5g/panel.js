@@ -18,7 +18,7 @@ var PCI = '0002:01:00.0';
 var T = {
 	ru: {
 		title: 'Режим 5 ГГц',
-		lead: 'Радиомодуль 5 ГГц (QCN9274) работает как одно радио на весь диапазон, как два независимых радио (5G-1 и 5G-2 в стоке) или как два радио, объединённых в одну сеть Wi-Fi 7 с MLO. Режим можно сменить здесь, без перезагрузки роутера.',
+		lead: 'Радиомодуль 5 ГГц (QCN9274) работает как одно радио на весь диапазон, как два независимых радио (5G-1 и 5G-2 в стоке) или как два радио, объединённых в одну сеть Wi-Fi 7 с MLO. Режим можно сменить здесь. Переход между одним и двумя радио перезагружает роутер.',
 		now: 'Сейчас',
 		single: 'Одно радио',
 		split: 'Два радио',
@@ -74,6 +74,8 @@ var T = {
 		confirmSplit: 'У нижнего радио появятся копии сетей 5 ГГц с теми же именами и паролями, каналы для начала 36 и 149. Их можно поменять ниже, в списке сетей.',
 		confirmSingle: 'Второе радио и его копии сетей будут удалены, останется одно радио на весь диапазон.',
 		confirmMlo: 'Каждая сеть 5 ГГц станет одной сетью MLO на оба радио, с тем же именем и паролем. Обычные сети 5 ГГц на это время выключатся и вернутся при смене режима. При 160 МГц на нижнем радио его звено поднимается примерно через минуту, после проверки на радары. Если сеть MLO не поднимется на обоих радио, роутер сам вернётся к двум отдельным радио.',
+		confirmReboot: 'Роутер перезагрузится, сети и интернета не будет примерно 2–3 минуты. Выбор переживает перезагрузку и обновление.',
+		rebooting: 'Роутер перезагружается, это займёт 2–3 минуты. Страница откроется сама.',
 		confirmNote: 'Wi-Fi 5 ГГц пропадёт примерно на полминуты. Выбор переживает перезагрузку и обновление.',
 		mloLink: 'звено MLO',
 		cancel: 'Отмена',
@@ -83,7 +85,7 @@ var T = {
 	},
 	en: {
 		title: '5 GHz mode',
-		lead: 'The 5 GHz module (QCN9274) runs as one radio for the whole band, as two independent radios (5G-1 and 5G-2 on stock) or as two radios joined into one Wi-Fi 7 network with MLO. You can change the mode here, the router does not reboot.',
+		lead: 'The 5 GHz module (QCN9274) runs as one radio for the whole band, as two independent radios (5G-1 and 5G-2 on stock) or as two radios joined into one Wi-Fi 7 network with MLO. You can change the mode here. Going between one and two radios reboots the router.',
 		now: 'Now',
 		single: 'One radio',
 		split: 'Two radios',
@@ -134,6 +136,8 @@ var T = {
 		confirmSplit: 'The lower radio gets copies of the 5 GHz networks with the same names and passwords, channels start at 36 and 149. You can change them below, in the network list.',
 		confirmSingle: 'The second radio and its network copies are removed, one radio for the whole band stays.',
 		confirmMlo: 'Every 5 GHz network becomes one MLO network over both radios, same name and password. The plain 5 GHz networks are switched off meanwhile and come back when you change the mode. At 160 MHz on the lower radio its link comes up after about a minute, once the radar check is done. If the MLO network does not come up on both radios, the router goes back to two separate radios by itself.',
+		confirmReboot: 'The router reboots, the network and the internet are down for about 2-3 minutes. The choice survives reboots and updates.',
+		rebooting: 'The router is rebooting, this takes 2-3 minutes. The page opens by itself.',
 		confirmNote: '5 GHz Wi-Fi is down for about half a minute. The choice survives reboots and updates.',
 		mloLink: 'MLO link',
 		cancel: 'Cancel',
@@ -143,7 +147,7 @@ var T = {
 	},
 	zh: {
 		title: '5 GHz 模式',
-		lead: '5 GHz 无线模块（QCN9274）可以作为覆盖整个频段的单个射频工作，也可以作为两个独立射频（相当于原厂固件中的 5G-1 和 5G-2），或者作为通过 MLO 合并成一个 Wi-Fi 7 网络的两个射频。可以在这里切换模式，路由器无需重启。',
+		lead: '5 GHz 无线模块（QCN9274）可以作为覆盖整个频段的单个射频工作，也可以作为两个独立射频（相当于原厂固件中的 5G-1 和 5G-2），或者作为通过 MLO 合并成一个 Wi-Fi 7 网络的两个射频。可以在这里切换模式。在单射频和双射频之间切换时，路由器会重启。',
 		now: '当前',
 		single: '单射频',
 		split: '双射频',
@@ -194,6 +198,8 @@ var T = {
 		confirmSplit: '低频射频会得到 5 GHz 网络的副本，名称和密码相同，初始信道为 36 和 149。可以在下方的网络列表中修改。',
 		confirmSingle: '第二个射频及其网络副本会被删除，只保留覆盖整个频段的单个射频。',
 		confirmMlo: '每个 5 GHz 网络都会变成覆盖两个射频的 MLO 网络，名称和密码不变。期间普通的 5 GHz 网络会关闭，切换模式时恢复。低频射频使用 160 MHz 时，其链路要在雷达检测完成后约一分钟才会启动。如果 MLO 网络不能在两个射频上都启动，路由器会自动回到两个独立射频。',
+		confirmReboot: '路由器将重启，网络和互联网会中断约 2-3 分钟。所选模式在重启和更新后保持不变。',
+		rebooting: '路由器正在重启，大约需要 2-3 分钟。页面会自动打开。',
 		confirmNote: '5 GHz Wi-Fi 会中断约半分钟。所选模式在重启和更新后保持不变。',
 		mloLink: 'MLO 链路',
 		cancel: '取消',
@@ -382,23 +388,44 @@ return baseclass.extend({
 
 	confirm: function(tx, from, to) {
 		var text = { single: tx.confirmSingle, split: tx.confirmSplit, mlo: tx.confirmMlo };
+		// one <-> two radios loads another radio firmware, be7000-5g-split reboots for that
+		var reboots = (from == 'single') != (to == 'single');
 		return new Promise(L.bind(function(resolve) {
 			ui.showModal(tx.confirmTitle, [
 				E('p', {}, text[to]),
-				E('p', {}, tx.confirmNote),
+				E('p', {}, reboots ? tx.confirmReboot : tx.confirmNote),
 				E('div', { 'class': 'right' }, [
 					E('button', { 'class': 'cbi-button', 'click': function() { ui.hideModal(); resolve(); } }, tx.cancel),
 					' ',
 					E('button', { 'class': 'cbi-button cbi-button-action important', 'click': L.bind(function() {
-						ui.showModal(tx.confirmTitle, [ E('p', { 'class': 'spinning' }, tx.busy) ]);
+						ui.showModal(tx.confirmTitle, [ E('p', { 'class': 'spinning' }, reboots ? tx.rebooting : tx.busy) ]);
 						callSet(to).then(L.bind(function() {
-							this.wait(null, tx, from, to);
+							if (reboots)
+								this.waitReboot(tx);
+							else
+								this.wait(null, tx, from, to);
 						}, this));
 						resolve();
 					}, this) }, tx.go)
 				])
 			]);
 		}, this));
+	},
+
+	// the script ends without a reboot only when it failed; otherwise wait
+	// for the router to come back
+	waitReboot: function(tx) {
+		window.setTimeout(function() {
+			L.resolveDefault(callStatus(), {}).then(function(st) {
+				if (st.mode && !st.running)
+					ui.showModal(tx.failed, [
+						E('pre', {}, st.log || '-'),
+						E('div', { 'class': 'right' }, E('button', { 'class': 'cbi-button', 'click': function() { location.reload(); } }, 'OK'))
+					]);
+				else
+					window.setTimeout(function() { ui.awaitReconnect(); }, 20000);
+			});
+		}, 8000);
 	},
 
 	// poll until the switch is done, then reload: the wireless config has

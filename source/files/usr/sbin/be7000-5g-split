@@ -7,13 +7,14 @@
 # on and off are the old names of mode split and mode single.
 #
 # The ath12k board_id parameter picks the firmware (0x1008 split, 0 = the
-# single-MAC board id from DT), the PCI device is rebound to apply it, and
-# the wireless config gets a second 5 GHz radio with copies of the networks
-# of the first one. Like stock set_5g_split, the split also flips the RF
+# single-MAC board id from DT) and the wireless config gets a second 5 GHz
+# radio with copies of the networks of the first one. Like stock set_5g_split, the split also flips the RF
 # select lines TLMM6/TLMM7 (single 0/1, split 1/0) and uses its own
 # calibration from ART (single 0x65000, split 0x33000). The choice is kept
 # in /etc/config/be7000; /etc/init.d/be7000-5g-split sets lines, calibration
-# and the ath12k board_id option at boot, before the module loads.
+# and the ath12k board_id option at boot, before the module loads. A change
+# between one and two radios therefore reboots the router: rebinding the PCI
+# device while it runs can hang the board.
 #
 # mlo runs the same two radios as split and joins them in one Wi-Fi 7
 # network (an MLD with a link on each radio). Every 5 GHz network gets an
@@ -121,46 +122,6 @@ ifaces_of() {
 
 mode_of() {
 	[ $(($1 & 0x1000)) -ne 0 ] && echo split || echo single
-}
-
-# stop the access points of the QCN9274 radios and wait until their
-# interfaces are gone. wifi down also turns autostart off for them, so
-# everything after a switch brings Wi-Fi back with wifi up, not reload.
-pci_radios_down() {
-	local s i=0
-	for s in $(uci -q show wireless | sed -n "s/^wireless\.\([^.=]*\)=wifi-device$/\1/p"); do
-		case "$(uci -q get wireless.$s.path)" in *pci*) wifi down $s 2>/dev/null ;; esac
-	done
-	# the netdevs of the PCI device (phyN-apM, ap-mld0) go with hostapd
-	while [ $i -lt 10 ] && [ -n "$(ls /sys/bus/pci/devices/$(pci_dev)/net 2>/dev/null)" ]; do
-		sleep 1; i=$((i + 1))
-	done
-	sleep 2
-}
-
-apply_fw() {
-	local dev="$(pci_dev)"
-	[ -n "$dev" ] || { echo "no QCN9274 on PCI" >&2; return 1; }
-	[ -w "$PARAM" ] || { echo "ath12k has no board_id parameter" >&2; return 1; }
-	if [ "$(cat $PARAM)" = "$(printf %d $1)" ] && [ -e "$DRV/$dev" ]; then
-		prepare $(mode_of $1)
-		return
-	fi
-	if [ -e "$DRV/$dev" ]; then
-		# Take the 5 GHz networks down first. An unbind while clients still
-		# have frames queued makes ath12k retry its TX flush ("data pkts
-		# pending") until the board resets, seen with an SSH session over
-		# 5 GHz during the switch.
-		pci_radios_down
-		echo "$dev" > $DRV/unbind
-	fi
-	prepare $(mode_of $1) || return 1
-	echo "$(printf %d $1)" > $PARAM
-	sleep 2
-	echo "$dev" > $DRV/bind
-	# wait for the phy to come back
-	i=0; while [ $i -lt 60 ] && ! ls /sys/bus/pci/devices/$dev/ieee80211 >/dev/null 2>&1; do sleep 1; i=$((i+1)); done
-	ls /sys/bus/pci/devices/$dev/ieee80211 >/dev/null 2>&1
 }
 
 # number of radios the 5 GHz phy reports (2 in split mode)
@@ -367,12 +328,27 @@ save() {
 	uci commit be7000
 }
 
+# the running firmware is already the one mode $1 (single|split) needs
+fw_is() {
+	local p="$(cat $PARAM 2>/dev/null)"
+	[ -n "$p" ] && [ "$(mode_of $p)" = $1 ]
+}
+
+# load the other firmware by a reboot; the caller has written the config.
+# Stay alive until then: LuCI takes the end of the script for a result.
+reboot_into() {
+	echo "5 GHz: rebooting to switch to $1"
+	logger -t be7000-5g-split "rebooting to switch 5 GHz to $1"
+	sync
+	reboot
+	sleep 60
+}
+
 to_single() {
 	save single
 	config_mlo_off
 	config_off
-	apply_fw 0 || return 1
-	sleep 5
+	fw_is single || { reboot_into single; return; }
 	wifi up
 	echo "5 GHz: one radio for the whole band"
 }
@@ -380,19 +356,14 @@ to_single() {
 # two radios, optionally joined by MLO ($1 = split | mlo)
 to_split() {
 	local want=$1
-	save $want
+	[ -w "$PARAM" ] || { echo "ath12k has no board_id parameter" >&2; return 1; }
 	config_on || return 1
-	if ! apply_fw $SPLIT_ID || [ "$(radios)" -lt 2 ]; then
-		# the dual-MAC firmware did not come up (board data missing,
-		# old driver): go back so 5 GHz keeps working
-		echo "the 5 GHz module did not start as two radios, back to one radio" >&2
-		save single
-		config_mlo_off
-		config_off
-		apply_fw 0
-		sleep 5
-		wifi up
-		return 1
+	save $want
+	if ! fw_is split; then
+		[ $want != mlo ] || config_mlo_on || save split
+		# the boot action checks that two radios came up
+		reboot_into $want
+		return
 	fi
 	if [ $want = mlo ]; then
 		config_mlo_on || { save split; want=split; }
@@ -437,7 +408,7 @@ case "$1" in
 		;;
 	boot)
 		saved=$(saved_mode)
-		if [ $saved != single ]; then mode=split; id=$SPLIT_ID; else mode=single; id=0; fi
+		if [ $saved != single ]; then mode=split; else mode=single; fi
 		# one radio, but /etc/config/wireless still describes two (a restored
 		# file, power lost mid-switch): hostapd would fail on 5 GHz
 		r="$(main_radio)"
@@ -446,14 +417,15 @@ case "$1" in
 			config_mlo_off
 			config_off
 		fi
-		if [ -e "$PARAM" ]; then
-			# ath12k is already in: switch it by a rebind
-			apply_fw $id || exit 0
-		else
-			# the normal case, S09 before kmodloader: RF lines, calibration
-			# and the board_id option, ath12k then loads in the right mode
-			prepare $mode || logger -t be7000-5g-split "could not prepare $mode mode"
+		# ath12k already runs the other firmware: leave it alone
+		if [ -e "$PARAM" ] && ! fw_is $mode; then
+			mod_option $mode
+			logger -t be7000-5g-split "5 GHz $mode mode starts with the next reboot"
+			exit 0
 		fi
+		# S09, before kmodloader: RF lines, calibration and the board_id
+		# option, ath12k then loads in the right mode
+		prepare $mode || logger -t be7000-5g-split "could not prepare $mode mode"
 		[ $mode = split ] || exit 0
 		# once the phy is there, check that the dual-MAC firmware gave two
 		# radios; if not, go back to one radio so 5 GHz keeps working
@@ -461,11 +433,12 @@ case "$1" in
 			i=0
 			while [ $i -lt 90 ] && [ "$(radios)" -eq 0 ]; do sleep 1; i=$((i+1)); done
 			if [ "$(radios)" -lt 2 ]; then
+				# single is saved first, so this reboots only once
 				logger -t be7000-5g-split "dual-MAC firmware did not start, 5 GHz back to one radio"
+				save single
 				config_mlo_off
 				config_off
-				apply_fw 0
-				wifi up
+				reboot_into single
 			elif [ $saved = mlo ]; then
 				sleep 30
 				mlo_watch

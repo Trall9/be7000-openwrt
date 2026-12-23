@@ -19,6 +19,10 @@ VAR=full; case $CUR in *-mini) VAR=mini; CUR=${CUR%-mini} ;; esac
 
 field() { jsonfilter -i $D/latest.json -e "@.$VAR.$1" 2>/dev/null; }
 state() { cat $D/state 2>/dev/null || echo idle; }
+# скачивание умерло (kill, нехватка памяти), не записав итог, — иначе кнопка молчит до
+# перезагрузки. Повтор через секунду: dl.pid переписывает уже отцепленный процесс.
+dead() { [ "$(state)" = downloading ] && ! { [ -s $D/dl.pid ] && kill -0 "$(cat $D/dl.pid)" 2>/dev/null; }; }
+reap() { dead && sleep 1 && dead && { echo "Скачивание прервалось — попробуйте ещё раз" > $D/msg; echo error > $D/state; rm -f $IMG; }; }
 # older A B: версия A (beta5.2, beta5.10…) младше B
 older() { awk -v a="${1#beta}" -v b="${2#beta}" 'BEGIN { n = split(a, x, "."); m = split(b, y, ".")
 	for (i = 1; i <= (n > m ? n : m); i++) if (x[i] + 0 != y[i] + 0) exit !(x[i] + 0 < y[i] + 0); exit 1 }'; }
@@ -41,17 +45,19 @@ check)
 	}
 	status
 	;;
-status) status ;;
+status) reap; status ;;
 download)
 	[ "$2" = bg ] || {
+		reap
 		case $(state) in downloading|flashing) exit 0 ;; esac
 		[ -f $D/latest.json ] || { echo "сначала check" >&2; exit 1; }
 		status | grep -q '"blocked":true' && { echo "с этой версии обновление кнопкой невозможно" >&2; exit 1; }
-		echo downloading > $D/state; : > $D/msg
+		echo $$ > $D/dl.pid; echo downloading > $D/state; : > $D/msg
 		# rpcd file exec ждёт потомков от «&»; start-stop-daemon -b отцепляется полностью
 		start-stop-daemon -S -b -m -p $D/pid -x "$0" -- download bg
 		exit 0
 	}
+	echo $$ > $D/dl.pid
 	rm -f $IMG
 	fail() { echo "$1" > $D/msg; echo error > $D/state; rm -f $IMG; exit 1; }
 	# url — API-ссылка на файл релиза: github.com через mbedtls (uclient-fetch) виснет,
@@ -68,7 +74,7 @@ install)
 	M=$(awk '$2 ~ "^/mnt/" && $4 ~ "^rw" { print $2; exit }' /proc/mounts)
 	[ -n "$M" ] && mkdir -p $M/backups && sysupgrade -b $M/backups/config-before-update-$(date +%Y%m%d-%H%M).tar.gz 2>/dev/null
 	# пауза, чтобы LuCI успела получить ответ до обрыва связи
-	start-stop-daemon -S -b -m -p $D/pid -x /bin/sh -- -c "sleep 2; sysupgrade -k $IMG"
+	start-stop-daemon -S -b -m -p $D/pid -x /bin/sh -- -c "sleep 2; sysupgrade -k $IMG >$D/msg 2>&1 || echo error > $D/state"
 	;;
 *) echo "usage: $0 check|status|download|install" >&2; exit 1 ;;
 esac

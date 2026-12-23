@@ -344,8 +344,10 @@ start_service() {
 		procd_append_param command --tun=userspace-networking --socks5-server=127.0.0.1:1055
 	fi
 	procd_set_param respawn 3600 5 0
-	procd_set_param stdout 1
-	procd_set_param stderr 1
+	# не в logd: netmon пишет строку на каждый IPv6 /128-маршрут odhcpd (~3000/ч),
+	# кольцо журнала вытесняется за час; свой журнал tailscaled ведёт в statedir
+	procd_set_param stdout 0
+	procd_set_param stderr 0
 	procd_close_instance
 }
 EOF

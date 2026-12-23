@@ -1,0 +1,280 @@
+From b2a3d72efcec3b6e92745d32eb3f149acb9ba5da Mon Sep 17 00:00:00 2001
+From: Trall9 <Trall9@users.noreply.github.com>
+Date: Wed, 23 Dec 2026 01:57:58 +0100
+Subject: [PATCH] be7000: openssl 3.5.10, curl 8.24.0, expat 2.11.0; net_perf
+ rc.local cleanup
+
+Security updates for the packages pinned in the image. The generated
+rc.local block no longer writes the stock AQL limits, and blocks left by
+older images are removed instead of being duplicated on upgrade.
+
+be7000-log-dump: without a USB disk keep the last panic from ramoops in
+/root/pstore-<date> instead of losing it at the next power cycle.
+
+Claude-Session: https://claude.ai/code/session_01F55aX36QoGzHSSjDoTBcqj
+---
+ feed-patches/apply.sh                         | 20 +++--
+ .../0001-curl-8.24.0-expat-2.11.0.patch       | 90 +++++++++++++++++++
+ package/libs/openssl/Makefile                 |  6 +-
+ .../etc/uci-defaults/21_be7000_net_perf       | 33 +++----
+ .../base-files/usr/bin/be7000-crashlog        |  2 +-
+ .../base-files/usr/bin/be7000-log-dump        | 14 ++-
+ 6 files changed, 134 insertions(+), 31 deletions(-)
+ create mode 100644 feed-patches/packages-tree/0001-curl-8.24.0-expat-2.11.0.patch
+
+diff --git a/feed-patches/apply.sh b/feed-patches/apply.sh
+index 4157e20555e..d3531984523 100755
+--- a/feed-patches/apply.sh
++++ b/feed-patches/apply.sh
+@@ -2,20 +2,22 @@
+ # Патчи к фидам OpenWrt, которых ещё нет в upstream. Запускать после ./scripts/feeds update.
+ cd "$(dirname "$0")/.." || exit 1
+ 
+-# Патчи к LuCI: фид luci — git-дерево, поэтому изменения в его файлы (например, в страницу
+-# «Система → Система») накатываются git apply и переживают обновление фида как обычный diff.
+-for f in feed-patches/luci/*.patch; do
++# Правки файлов самих фидов (страница «Система → Система» в luci, версии curl и expat
++# в packages): фид — git-дерево, поэтому накатываются git apply и переживают обновление
++# фида как обычный diff. packages-tree — для фида packages.
++for f in feed-patches/luci/*.patch feed-patches/packages-tree/*.patch; do
+ 	[ -f "$f" ] || continue
+-	if git -C feeds/luci apply --check "$PWD/$f" 2>/dev/null; then
+-		git -C feeds/luci apply "$PWD/$f" && echo "luci patch: $f"
+-	elif git -C feeds/luci apply --reverse --check "$PWD/$f" 2>/dev/null; then
+-		echo "luci patch: $f (уже применён)"
++	feed=${f#feed-patches/}; feed=${feed%%/*}; feed=${feed%-tree}
++	if git -C "feeds/$feed" apply --check "$PWD/$f" 2>/dev/null; then
++		git -C "feeds/$feed" apply "$PWD/$f" && echo "$feed patch: $f"
++	elif git -C "feeds/$feed" apply --reverse --check "$PWD/$f" 2>/dev/null; then
++		echo "$feed patch: $f (уже применён)"
+ 	else
+-		echo "luci patch: $f НЕ ПРИМЕНИЛСЯ — фид luci обновился, патч нужно поправить" >&2
++		echo "$feed patch: $f НЕ ПРИМЕНИЛСЯ — фид обновился, патч нужно поправить" >&2
+ 	fi
+ done
+ 
+ # Патчи к пакетам: кладутся в каталог пакета, дальше их применяет его Makefile.
+-for f in $(cd feed-patches && find . -name '*.patch' ! -path './luci/*'); do
++for f in $(cd feed-patches && find . -name '*.patch' ! -path './luci/*' ! -path './packages-tree/*'); do
+ 	mkdir -p "feeds/${f%/*}" && cp "feed-patches/$f" "feeds/$f" && echo "feed patch: $f"
+ done
+diff --git a/feed-patches/packages-tree/0001-curl-8.24.0-expat-2.11.0.patch b/feed-patches/packages-tree/0001-curl-8.24.0-expat-2.11.0.patch
+new file mode 100644
+index 00000000000..c390c6e0012
+--- /dev/null
++++ b/feed-patches/packages-tree/0001-curl-8.24.0-expat-2.11.0.patch
+@@ -0,0 +1,90 @@
++diff --git a/libs/expat/Makefile b/libs/expat/Makefile
++index bbc3dfddc686ec012623f05e01f5e7e9b27dcde1..9cd69048e5caf8a7c50695a6ce6885449c6aff8f 100644
++--- a/libs/expat/Makefile
+++++ b/libs/expat/Makefile
++@@ -6,12 +6,12 @@
++ include $(TOPDIR)/rules.mk
++ 
++ PKG_NAME:=expat
++-PKG_VERSION:=2.8.4
+++PKG_VERSION:=2.11.0
++ PKG_RELEASE:=1
++ 
++ PKG_SOURCE:=$(PKG_NAME)-$(PKG_VERSION).tar.gz
++ PKG_SOURCE_URL:=https://github.com/libexpat/libexpat/releases/download/R_$(subst .,_,$(PKG_VERSION))
++-PKG_HASH:=b8ece2437692dad44d851c4532723390a5a330990007706be9c8d2b90d294f36
+++PKG_HASH:=b3e3fcbb629e4d357a9cc0af5b146b85959bcf1cefe87e529d2c0a9234be737f
++ 
++ PKG_LICENSE:=MIT
++ PKG_LICENSE_FILES:=COPYING
++diff --git a/net/curl/Config.in b/net/curl/Config.in
++index d97ad66b02b9413dd85c63e9b3627ccaa8f16590..b9a0df84ed19315ea6fda5a1ef8ea58a5c7c6e1d 100644
++--- a/net/curl/Config.in
+++++ b/net/curl/Config.in
++@@ -86,7 +86,7 @@ config LIBCURL_SSH2
++ 
++ config LIBCURL_SMTP
++ 	bool "SMTP / SMTPS protocol"
++-	default n
+++	default y
++ 
++ config LIBCURL_TELNET
++ 	bool "TELNET protocol"
++@@ -156,11 +156,6 @@ config LIBCURL_VERBOSE
++ 	bool "Enable verbose error strings"
++ 	default n
++ 
++-config LIBCURL_NTLM
++-	bool "Enable NTLM support"
++-	depends on LIBCURL_CRYPTO_AUTH && !LIBCURL_NOSSL
++-	default n
++-
++ config LIBCURL_HTTP_AUTH
++ 	bool "Enable HTTP authentication support"
++ 	default y
++diff --git a/net/curl/Makefile b/net/curl/Makefile
++index ae63fd72d3c0476a63a73edeb936a3e4eee51a43..7ca2d2a2a34a219063a1ded498dd0fedc0bfbe8b 100644
++--- a/net/curl/Makefile
+++++ b/net/curl/Makefile
++@@ -9,13 +9,13 @@ include $(TOPDIR)/rules.mk
++ include $(INCLUDE_DIR)/nls.mk
++ 
++ PKG_NAME:=curl
++-PKG_VERSION:=8.23.0
++-PKG_RELEASE:=2
+++PKG_VERSION:=8.24.0
+++PKG_RELEASE:=1
++ 
++ PKG_SOURCE:=$(PKG_NAME)-$(PKG_VERSION).tar.xz
++ PKG_SOURCE_URL:=https://github.com/curl/curl/releases/download/curl-$(subst .,_,$(PKG_VERSION))/ \
++ 	https://curl.se/download/
++-PKG_HASH:=8dadd7d2536a314f982ad05a651b713f426bf7d02cc2c76cffb9796f2218e6c5
+++PKG_HASH:=fc2186817a3966cc99567da5d7284bcd5ed0538d654a634f666ebeeeebe4b174
++ 
++ PKG_LICENSE:=MIT
++ PKG_LICENSE_FILES:=COPYING
++@@ -67,7 +67,6 @@ PKG_CONFIG_DEPENDS:= \
++   CONFIG_LIBCURL_THREADED_RESOLVER \
++   CONFIG_LIBCURL_UNIX_SOCKETS \
++   CONFIG_LIBCURL_VERBOSE \
++-  CONFIG_LIBCURL_NTLM \
++   $(if $(CONFIG_LIBCURL_OPENSSL), \
++ 	CONFIG_OPENSSL_ENGINE \
++ 	CONFIG_OPENSSL_WITH_COMPRESSION \
++@@ -152,7 +151,6 @@ CONFIGURE_ARGS += \
++ 	--disable-kerberos-auth \
++ 	--disable-negotiate-auth \
++ 	--disable-aws \
++-	--disable-ntlm \
++ 	--disable-ldap \
++ 	--disable-ldaps \
++ 	--disable-mqtt \
++@@ -192,8 +190,6 @@ endef
++ 
++ else
++ 
++-TARGET_CPPFLAGS += $(if $(CONFIG_LIBCURL_NTLM),,-DCURL_DISABLE_NTLM)
++-
++ CONFIGURE_ARGS += \
++ 	--disable-debug \
++ 	--disable-docs \
+diff --git a/package/libs/openssl/Makefile b/package/libs/openssl/Makefile
+index affcde82043..b813895d2f3 100644
+--- a/package/libs/openssl/Makefile
++++ b/package/libs/openssl/Makefile
+@@ -8,8 +8,8 @@
+ include $(TOPDIR)/rules.mk
+ 
+ PKG_NAME:=openssl
+-PKG_VERSION:=3.5.9
+-PKG_RELEASE:=2
++PKG_VERSION:=3.5.10
++PKG_RELEASE:=1
+ PKG_BUILD_FLAGS:=no-mips16 gc-sections no-lto
+ 
+ PKG_BUILD_PARALLEL:=1
+@@ -21,7 +21,7 @@ PKG_SOURCE_URL:= \
+ 	https://www.openssl.org/source/old/$(PKG_BASE)/ \
+ 	https://github.com/openssl/openssl/releases/download/$(PKG_NAME)-$(PKG_VERSION)/
+ 
+-PKG_HASH:=603f5602e2eef00d77fbd429d34dcd5822bb301757a1bc9cdb24c670f1eb859a
++PKG_HASH:=809c73022dfbda5dc7c6c6908cb838d59cbbace61c02f4e6b5cbf0b3c456ca03
+ 
+ PKG_LICENSE:=Apache-2.0
+ PKG_LICENSE_FILES:=LICENSE.txt
+diff --git a/target/linux/qualcommbe/ipq95xx/base-files/etc/uci-defaults/21_be7000_net_perf b/target/linux/qualcommbe/ipq95xx/base-files/etc/uci-defaults/21_be7000_net_perf
+index 1d5fa761248..532818e896b 100644
+--- a/target/linux/qualcommbe/ipq95xx/base-files/etc/uci-defaults/21_be7000_net_perf
++++ b/target/linux/qualcommbe/ipq95xx/base-files/etc/uci-defaults/21_be7000_net_perf
+@@ -1,24 +1,29 @@
+ #!/bin/sh
+ # BE7000: сетевой тюнинг Wi-Fi (итоги 26.09, суммарно +25-35% DL).
+-# 1) packet steering; 2) AQL txq limits — с 03.12 оставлены штатные
+-#    mac80211 5000/12000 (форс 1000000/1000000 снят: без лимита очередь на
+-#    передачу растёт, DL на 5 ГГц валится, UL не страдает); 3) RPS/XPS на
+-#    все ядра; 4) ath12k data IRQ пиннинг (иначе всё висит на CPU0).
++# 1) packet steering; 2) RPS/XPS на все ядра; 3) ath12k data IRQ пиннинг
++#    (иначе всё висит на CPU0). AQL не трогаем: лимиты штатные mac80211.
+ #    Прописывает строки в /etc/rc.local.
+ [ "$(board_name)" = "xiaomi,be7000" ] || exit 0
+ 
+ uci -q set network.globals.packet_steering='1'
+ uci -q commit network
+ 
+-AQL_LINE='# WiFi perf: AQL txq limits + RPS/XPS + IRQ pinning (26.09, +25% DL; RPS без qcom_ppe 02.10)'
+-if ! grep -qsF "$AQL_LINE" /etc/rc.local; then
++MARK='# WiFi perf: RPS/XPS + IRQ pinning (23.12)'
++# Блоки прошлых прошивок («# WiFi perf: AQL txq limits …») убираем: заголовок
++# менялся, и на обновлявшихся роутерах блок дописывался второй раз. Блок —
++# от заголовка до «done ) &» после разбора DP_EXT_IRQ; без такого конца файл
++# не трогаем.
++awk '
++	!b && /^# WiFi perf: (AQL txq limits [+] )?RPS\/XPS [+] IRQ pinning \(/ { b = 1 }
++	!b { print; next }
++	/DP_EXT_IRQ/ { q = 1 }
++	q && /^  done \) &$/ { b = q = 0 }
++	END { exit b }
++' /etc/rc.local > /tmp/rc.local.new && [ -s /tmp/rc.local.new ] && cat /tmp/rc.local.new > /etc/rc.local
++rm -f /tmp/rc.local.new
++if ! grep -qsF '# WiFi perf: ' /etc/rc.local; then
+ 	cat >> /etc/rc.local << EOF
+-
+-$AQL_LINE
+-( n=0; while [ \$n -lt 30 ] && [ ! -e /sys/kernel/debug/ieee80211/phy1/aql_txq_limit ]; do sleep 1; n=\$((n+1)); done
+-  for p in phy0 phy1; do f=/sys/kernel/debug/ieee80211/\$p/aql_txq_limit; [ -e \$f ] || continue
+-    i=0; while [ \$i -lt 4 ]; do echo "\$i 5000 12000" > \$f; i=\$((i+1)); done
+-  done ) &
++$MARK
+ # RPS не трогаем на портах qcom_ppe: EDMA сам раскладывает приём по 4 ядрам,
+ # packet-steering.sh (из Beam WRT) держит там rps_cpus=0.
+ for d in /sys/class/net/*; do
+@@ -36,9 +41,7 @@ for q in /sys/class/net/*/queues/tx-*/xps_cpus; do echo f > \$q 2>/dev/null; don
+   done ) &
+ EOF
+ fi
+-# На уже обновлённом роутере блок в rc.local дописан один раз и больше не
+-# переписывается (grep выше его находит), поэтому старую строку AQL правим
+-# на месте.
++# Если старый блок остался (правлен руками), хотя бы вернуть штатные лимиты AQL.
+ sed -i 's/ 1000000 1000000/ 5000 12000/g' /etc/rc.local
+ # Блок выше дописывается В КОНЕЦ файла — то есть после штатного «exit 0», и
+ # никогда не выполнялся. Переносим exit 0 в самый конец (чинит и rc.local,
+diff --git a/target/linux/qualcommbe/ipq95xx/base-files/usr/bin/be7000-crashlog b/target/linux/qualcommbe/ipq95xx/base-files/usr/bin/be7000-crashlog
+index eaf7578e641..083c9b57369 100755
+--- a/target/linux/qualcommbe/ipq95xx/base-files/usr/bin/be7000-crashlog
++++ b/target/linux/qualcommbe/ipq95xx/base-files/usr/bin/be7000-crashlog
+@@ -8,7 +8,7 @@
+ # НЕ значит «паники не было». Рабочий канал — pstore/ramoops (log-dump копирует на диск).
+ grep -qs " /sys/fs/pstore " /proc/mounts || mount -t pstore pstore /sys/fs/pstore 2>/dev/null
+ ls /sys/fs/pstore/* >/dev/null 2>&1 && { echo "--- pstore (не скопирован на диск): ---"; ls -la /sys/fs/pstore; }
+-ls -d /mnt/sda1/logs/pstore-* 2>/dev/null | tail -5
++ls -d /mnt/sda1/logs/pstore-* /root/pstore-* 2>/dev/null | tail -5
+ D=/dev/mtd25ro
+ [ -c "$D" ] || { echo "нет $D (партиция crash)"; exit 1; }
+ case "$1" in
+diff --git a/target/linux/qualcommbe/ipq95xx/base-files/usr/bin/be7000-log-dump b/target/linux/qualcommbe/ipq95xx/base-files/usr/bin/be7000-log-dump
+index f37eefb58f6..04b4102aa95 100755
+--- a/target/linux/qualcommbe/ipq95xx/base-files/usr/bin/be7000-log-dump
++++ b/target/linux/qualcommbe/ipq95xx/base-files/usr/bin/be7000-log-dump
+@@ -11,11 +11,19 @@ PREV=$LOGDIR/router-prev.log
+ L=/tmp/log-dump-last
+ SNAP=/tmp/log-dump-snap
+ 
+-mount | grep -qs " /mnt/sda1 " || exit 0
+-mkdir -p "$LOGDIR" || exit 0
+-
+ # pstore (ramoops): хвост журнала ядра и паники прошлой загрузки, переживает тёплый сброс
+ grep -qs " /sys/fs/pstore " /proc/mounts || mount -t pstore pstore /sys/fs/pstore 2>/dev/null
++
++if ! mount | grep -qs " /mnt/sda1 "; then
++	# диска нет и через 10 минут после загрузки — панику сохраняем во флеш, только последнюю
++	[ "$(cut -d. -f1 /proc/uptime)" -ge 600 ] && ls /sys/fs/pstore/dmesg-* >/dev/null 2>&1 || exit 0
++	PS=/root/pstore-$(date +%Y%m%d-%H%M)
++	rm -rf /root/pstore-[0-9]*
++	mkdir -p "$PS" && cp /sys/fs/pstore/dmesg-* "$PS"/ && rm -f /sys/fs/pstore/* &&
++		logger -t log-dump "диска нет, паника прошлой загрузки сохранена: $PS"
++	exit 0
++fi
++mkdir -p "$LOGDIR" || exit 0
+ if [ -n "$(ls /sys/fs/pstore 2>/dev/null)" ]; then
+ 	PS=$LOGDIR/pstore-$(date +%Y%m%d-%H%M)
+ 	mkdir -p "$PS" && cp /sys/fs/pstore/* "$PS"/ && rm -f /sys/fs/pstore/* &&
+-- 
+2.53.0
+
